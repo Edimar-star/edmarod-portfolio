@@ -1,0 +1,108 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { PROJECTS } from '../data/projects';
+---
+<BaseLayout title="edmarod.com — Software & Platform Engineering Portfolio">
+  <section style="padding: 64px 0 40px;">
+    <a id="overall-status" class="badge" href="https://status.edmarod.com" target="_blank" rel="noreferrer" style="margin-bottom: 18px;">
+      ● Checking live status...
+    </a>
+    <h1 style="font-size: clamp(2rem, 4.5vw, 3.1rem); line-height: 1.15; margin: 0 0 16px; max-width: 820px;">
+      Software diseñado, desplegado, documentado y operado en producción.
+    </h1>
+    <p style="color: var(--muted); font-size: 1.08rem; max-width: 720px; margin: 0 0 28px;">
+      Ecosistema personal de ingeniería sobre <strong>Cloudflare Edge + VPS Ubuntu 26.04 (32 GB / 500 GB)</strong>:
+      6 proyectos principales, CI/CD con imágenes inmutables, monitoreo externo independiente y documentación viva.
+    </p>
+    <div style="display: flex; gap: 12px; flex-wrap: wrap;">
+      <a class="btn btn-primary" href="#projects">Explorar los 6 proyectos</a>
+      <a class="btn" href="/architecture">Ver arquitectura</a>
+      <a class="btn" href="https://docs.edmarod.com" target="_blank" rel="noreferrer">Abrir Docs Hub ↗</a>
+      <a class="btn" href="https://status.edmarod.com" target="_blank" rel="noreferrer">Live Status ↗</a>
+    </div>
+  </section>
+
+  <section id="projects" style="padding: 20px 0 40px;">
+    <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 20px; flex-wrap: wrap; gap: 10px;">
+      <h2 style="margin: 0; font-size: 1.55rem;">Los 6 proyectos principales</h2>
+      <span style="color: var(--muted); font-size: 0.88rem;">Estado actualizado en vivo desde <code>status.edmarod.com/api/status</code></span>
+    </div>
+
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px;">
+      {PROJECTS.map((project) => (
+        <article class="card" style="display: flex; flex-direction: column; justify-content: space-between; gap: 16px;">
+          <div>
+            <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; margin-bottom: 10px;">
+              <h3 style="margin: 0; font-size: 1.12rem;">
+                <a href={`/projects/${project.slug}`} style="color: #f8fafc;">{project.name}</a>
+              </h3>
+              <span class="badge" data-status-id={project.statusId}>● {project.phase.split('·')[0].trim()}</span>
+            </div>
+            <p style="margin: 0 0 14px; color: var(--muted); font-size: 0.92rem;">{project.tagline}</p>
+            <div style="display: flex; flex-wrap: wrap; gap: 6px;">
+              {project.stack.slice(0, 5).map((tech) => (
+                <span class="tag">{tech}</span>
+              ))}
+            </div>
+          </div>
+
+          <div style="display: flex; justify-content: space-between; align-items: center; padding-top: 12px; border-top: 1px solid var(--border); font-size: 0.86rem; gap: 10px;">
+            <a href={`/projects/${project.slug}`}>Detalle y arquitectura →</a>
+            <a href={project.liveUrl} target="_blank" rel="noreferrer" style="color: #cbd5e1;">Live ↗</a>
+          </div>
+        </article>
+      ))}
+    </div>
+  </section>
+
+  <section class="card" style="margin-top: 16px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px;">
+    <div>
+      <h2 style="margin: 0 0 6px; font-size: 1.2rem;">¿Cómo se opera toda esta plataforma?</h2>
+      <p style="margin: 0; color: var(--muted); font-size: 0.92rem;">
+        0 puertos públicos en el VPS, Cloudflare Tunnel, Tailscale, backups cifrados con Restic hacia Cloudflare R2 y commits atómicos vía PR.
+      </p>
+    </div>
+    <a class="btn btn-primary" href="/architecture">Inspeccionar arquitectura</a>
+  </section>
+
+  <script>
+    const STATUS_COLORS = {
+      operational: { label: 'Operational', color: '#22c55e' },
+      degraded: { label: 'Degraded', color: '#f59e0b' },
+      outage: { label: 'Outage', color: '#ef4444' },
+      major_outage: { label: 'Major outage', color: '#ef4444' },
+      planned: { label: 'Planned', color: '#64748b' },
+      initializing: { label: 'Provisioning', color: '#38bdf8' },
+    };
+
+    async function hydrateLiveStatus() {
+      try {
+        const res = await fetch('https://status.edmarod.com/api/status');
+        if (!res.ok) return;
+        const data = await res.json();
+
+        const overallEl = document.getElementById('overall-status');
+        if (overallEl) {
+          const meta = STATUS_COLORS[data.overall] || STATUS_COLORS.initializing;
+          overallEl.textContent = `● System Status: ${meta.label}`;
+          overallEl.style.borderColor = meta.color;
+          overallEl.style.color = meta.color;
+        }
+
+        for (const svc of data.services || []) {
+          const badge = document.querySelector(`[data-status-id="${svc.id}"]`);
+          if (!badge) continue;
+          const meta = STATUS_COLORS[svc.status] || STATUS_COLORS.planned;
+          const uptime = svc.uptime24h !== null && svc.uptime24h !== undefined ? ` · ${svc.uptime24h}%` : '';
+          badge.textContent = `● ${meta.label}${uptime}`;
+          badge.style.borderColor = meta.color;
+          badge.style.color = meta.color;
+        }
+      } catch {
+        // Silencioso: conserva las etiquetas estaticas de respaldo
+      }
+    }
+
+    hydrateLiveStatus();
+  </script>
+</BaseLayout>

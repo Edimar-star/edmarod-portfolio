@@ -1,0 +1,68 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import { PROJECTS } from '../../data/projects';
+
+export function getStaticPaths() {
+  return PROJECTS.map((project) => ({
+    params: { slug: project.slug },
+    props: { project },
+  }));
+}
+
+const { project } = Astro.props;
+---
+<BaseLayout title={`${project.name} — edmarod.com`} description={project.tagline}>
+  <div style="padding: 40px 0 24px;">
+    <a href="/#projects" style="font-size: 0.9rem; color: var(--muted);">← Volver a proyectos</a>
+    <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 12px; margin-top: 14px;">
+      <div>
+        <h1 style="margin: 0 0 8px; font-size: 2.1rem;">{project.name}</h1>
+        <p style="margin: 0; color: var(--muted); font-size: 1.05rem; max-width: 680px;">{project.tagline}</p>
+      </div>
+      <span class="badge">{project.phase}</span>
+    </div>
+
+    <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-top: 22px;">
+      <a class="btn btn-primary" href={project.liveUrl} target="_blank" rel="noreferrer">Open Live Project ↗</a>
+      <a class="btn" href={project.repoUrl} target="_blank" rel="noreferrer">GitHub Repo ↗</a>
+      <a class="btn" href={project.docsUrl} target="_blank" rel="noreferrer">Documentación ↗</a>
+      <a class="btn" href="https://status.edmarod.com" target="_blank" rel="noreferrer">Ver Live Status ↗</a>
+    </div>
+  </div>
+
+  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 18px; margin-bottom: 18px;">
+    <section class="card">
+      <h2 style="margin-top: 0; font-size: 1.1rem;">Problema</h2>
+      <p style="margin: 0; color: var(--muted);">{project.problem}</p>
+    </section>
+    <section class="card">
+      <h2 style="margin-top: 0; font-size: 1.1rem;">Solución</h2>
+      <p style="margin: 0; color: var(--muted);">{project.solution}</p>
+    </section>
+  </div>
+
+  <section class="card" style="margin-bottom: 18px;">
+    <h2 style="margin-top: 0; font-size: 1.1rem;">Arquitectura y CI/CD</h2>
+    <pre class="diagram">{project.architecture}</pre>
+    <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px;">
+      {project.stack.map((tech) => (
+        <span class="tag">{tech}</span>
+      ))}
+    </div>
+  </section>
+
+  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 18px;">
+    <section class="card">
+      <h2 style="margin-top: 0; font-size: 1.1rem;">Key Features</h2>
+      <ul style="margin: 0; padding-left: 18px; color: var(--muted);">
+        {project.features.map((f) => <li style="margin-bottom: 8px;">{f}</li>)}
+      </ul>
+    </section>
+    <section class="card">
+      <h2 style="margin-top: 0; font-size: 1.1rem;">Engineering Challenges</h2>
+      <ul style="margin: 0; padding-left: 18px; color: var(--muted);">
+        {project.challenges.map((c) => <li style="margin-bottom: 8px;">{c}</li>)}
+      </ul>
+    </section>
+  </div>
+</BaseLayout>
