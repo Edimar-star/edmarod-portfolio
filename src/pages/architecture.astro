@@ -1,0 +1,53 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+---
+<BaseLayout title="Arquitectura — edmarod.com" description="Arquitectura de Cloudflare Edge, VPS Ubuntu 26.04, CI/CD, seguridad y observabilidad de edmarod.com.">
+  <section style="padding: 48px 0 24px;">
+    <h1 style="margin: 0 0 12px; font-size: 2.1rem;">Arquitectura de la Plataforma</h1>
+    <p style="color: var(--muted); max-width: 740px; margin: 0 0 24px;">
+      Separación estricta entre la capa pública en <strong>Cloudflare Edge</strong> (sin punto único de fallo) y la
+      <strong>Engineering Platform</strong> sobre VPS Ubuntu 26.04 (32 GB RAM / 500 GB SSD) con cero puertos públicos abiertos.
+    </p>
+
+    <pre class="diagram">INTERNET
+ ├──► Cloudflare Edge (Static Assets &amp; Workers — Sin SPOF)
+ │     ├── edmarod.com        (Portafolio)
+ │     ├── docs.edmarod.com   (Engineering Docs Hub)
+ │     └── status.edmarod.com (Monitor externo cada 5 min + Telegram)
+ │
+ └──► Cloudflare WAF / TLS Strict ──► Cloudflare Tunnel (0 puertos públicos)
+        └──► VPS Ubuntu 26.04 (32 GB RAM · 500 GB SSD · UFW + DOCKER-USER)
+               ├── Coolify + Traefik (Admin privado únicamente vía Tailscale)
+               ├── Proyectos 24/7: excel · wegotyou · data · support
+               ├── Servicios compartidos aislados: PostgreSQL (1 DB/user x app) · Redis
+               ├── Observabilidad interna (Tailscale): Beszel · Dozzle · Uptime Kuma
+               └── Backups 3-2-1: pg_dump + Restic cifrado ──► Cloudflare R2</pre>
+  </section>
+
+  <section style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px;">
+    <div class="card">
+      <h2 style="margin-top: 0; font-size: 1.05rem;">CI/CD &amp; Git</h2>
+      <p style="margin: 0; color: var(--muted); font-size: 0.92rem;">
+        Rama <code>main</code> protegida, commits atómicos cortos, PRs obligatorios y builds fuera del VPS hacia GHCR con tags inmutables <code>sha-&lt;commit&gt;</code>.
+      </p>
+    </div>
+    <div class="card">
+      <h2 style="margin-top: 0; font-size: 1.05rem;">Seguridad</h2>
+      <p style="margin: 0; color: var(--muted); font-size: 0.92rem;">
+        SSH solo por llave Ed25519 vía Tailscale, <code>DOCKER-USER</code> en IPv4/IPv6 bloqueando tráfico entrante público y secretos fuera de Git.
+      </p>
+    </div>
+    <div class="card">
+      <h2 style="margin-top: 0; font-size: 1.05rem;">Backups &amp; Restore</h2>
+      <p style="margin: 0; color: var(--muted); font-size: 0.92rem;">
+        Snapshots cifrados diarios con Restic hacia Cloudflare R2 (retención 7d/4w/3m) validados periódicamente mediante pruebas de restore.
+      </p>
+    </div>
+  </section>
+
+  <div style="margin-top: 24px;">
+    <a class="btn btn-primary" href="https://docs.edmarod.com/adr/adr-001-arquitectura-plataforma/" target="_blank" rel="noreferrer">
+      Leer ADR-001 completo en Docs Hub ↗
+    </a>
+  </div>
+</BaseLayout>
