@@ -1,15 +1,17 @@
-﻿# Portfolio — edmarod.com
+# Portfolio — `edmarod.com`
 
-- **Dominio:** `https://edmarod.com`
-- **Fase:** Fase 3
-- **Hosting:** Cloudflare Pages (fuera del VPS)
+- **Dominio:** `https://edmarod.com` (y `https://www.edmarod.com`)
+- **Hosting:** Cloudflare Workers Static Assets (capa gratuita, fuera del VPS)
+- **Framework:** Astro 5
 
-## Resumen
+## Características
 
-Portafolio publico e interfaz principal del ecosistema edmarod.com. Consume el JSON publico del Cloudflare Worker para mostrar el Live Status de los 5 proyectos.
+- Catálogo de los 6 proyectos principales con páginas dedicadas (`/projects/<slug>`).
+- Badges de estado y uptime 24h en tiempo real consumiendo `https://status.edmarod.com/api/status`.
+- Página de Arquitectura (`/architecture`) y enlace directo a `https://docs.edmarod.com`.
+- CI con GitHub Actions y Preview URLs automáticas por Pull Request en Cloudflare.
 
-## Estandar de despliegue (edmarod.com)
+## Build de producción
 
-- Endpoint de salud obligatorio: `GET /health` (HTTP 200)
-- Secretos gestionados fuera de Git (ver `.env.example`)
-- Imagenes publicadas en GHCR con tags inmutables `sha-<commit>` (cuando aplica VPS)
+- **Build command:** `npm run build`
+- **Deploy command:** `npx wrangler deploy` (sirve `./dist` vía `wrangler.jsonc`)

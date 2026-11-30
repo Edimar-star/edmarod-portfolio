@@ -1,4 +1,4 @@
-﻿# Contexto del Repositorio: `portfolio` (Ecosistema `edmarod.com`)
+# Contexto del Repositorio: `portfolio` (Ecosistema `edmarod.com`)
 
 - **Rol:** Portafolio público de edmarod.com alojado en Cloudflare Pages (fuera del VPS, sin SPOF).
 - **Stack:** Frontend estático/SSG (Cloudflare Pages), consumo de JSON público de status.edmarod.com/api/status.
