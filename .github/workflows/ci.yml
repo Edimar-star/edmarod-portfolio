@@ -19,3 +19,6 @@ jobs:
         run: |
           npm run build
           test -f dist/index.html
+          test -f dist/models/truck-flat.glb
+          test -f dist/models/shipping-container-a.glb
+          test -f dist/models/sedan.glb

@@ -1,365 +1,312 @@
 import './styles/main.css'
 import { PROFILE } from './data/profile'
-import { PROJECT_BY_SLUG } from './data/projects'
-import {
-  isWebGLAvailable,
-  SolarFoundryScene,
-  type GridProgress,
-  type StationAnchor,
-} from './foundry/SolarFoundryScene'
-import { FOUNDRY_STATIONS, STATION_BY_ID, type FoundryStation } from './foundry/stations'
+import { HighwayGame, type HighwayHudSnapshot } from './highway/HighwayGame'
+import { HIGHWAY_STOPS, type HighwayStop } from './highway/stops'
 import { fetchEcosystemTelemetry, type EcosystemTelemetry } from './services/status'
 import { renderDrawer, type DrawerView } from './ui/renderers'
 
-class SolarFoundryApp {
-  private scene: SolarFoundryScene | null = null
-  private telemetry: EcosystemTelemetry | null = null
-  private pinEls = new Map<string, HTMLButtonElement>()
-  private openDrawerView: DrawerView | null = null
-  private proximityStation: FoundryStation | null = null
-  private hoveredId: string | null = null
-  private welcomeVisible = true
-  private overdriveCelebrated = false
+const app = document.getElementById('app')!
 
-  constructor() {
-    this.mountUI()
-    this.initScene()
-    this.bindEvents()
-    this.handleInitialRoute()
-    this.loadTelemetry()
-    window.setInterval(() => this.loadTelemetry(), 60_000)
-  }
+app.innerHTML = `
+  <div class="stage-wrap">
+    <div id="canvas-mount" class="canvas-mount"></div>
 
-  private mountUI(): void {
-    const app = document.getElementById('app')!
-    app.innerHTML = `
-      <div id="foundry-host"></div>
-      <div id="pins-layer"></div>
+    <div id="loader" class="loader-screen">
+      <div class="loader-kicker">EDMAROD FREIGHT CORRIDOR · BARRANQUILLA → CLOUD</div>
+      <h1 class="loader-title">Golden-Hour Container Highway</h1>
+      <p class="loader-sub">
+        Loading 32 CC0 3D models (Kenney.nl) — steer your semi-truck through sunset traffic and unload containers at 9 CV &amp; live project depots.
+      </p>
+      <div class="loader-bar-track">
+        <div id="loader-fill" class="loader-bar-fill"></div>
+      </div>
+      <div id="loader-pct" class="loader-pct">0%</div>
+    </div>
 
-      <header class="hud-top">
-        <button type="button" class="pill-card brand-pill" data-select-station="about">
-          <span class="brand-badge">ER</span>
-          <span class="brand-meta">
+    <div id="toast-stack" class="toast-stack"></div>
+
+    <div class="hud-layer">
+      <div class="hud-top">
+        <div class="hud-panel brand-card">
+          <div class="brand-emblem">ER</div>
+          <div class="brand-meta">
             <strong>${PROFILE.shortName}</strong>
-            <span>THE SOLAR FOUNDRY · SYSTEMS PORTFOLIO</span>
-          </span>
-        </button>
-
-        <nav class="pill-card nav-bar" aria-label="Stations">
-          <button type="button" class="nav-btn" data-select-station="about">About Me</button>
-          <button type="button" class="nav-btn" data-select-station="experience">Experience</button>
-          <button type="button" class="nav-btn" data-select-station="skills">Skills &amp; Edu</button>
-          <button type="button" class="nav-btn" data-open-drawer="projects-all">Live Systems (6)</button>
-        </nav>
-
-        <div class="pill-card top-right">
-          <a href="${PROFILE.statusUrl}" target="_blank" rel="noopener noreferrer" class="status-live">
-            <span class="status-dot"></span>
-            <span id="status-text">Checking telemetry...</span>
-          </a>
-          <a class="top-link" href="${PROFILE.linkedin}" target="_blank" rel="noopener noreferrer">LinkedIn</a>
-          <a class="top-link" href="${PROFILE.github}" target="_blank" rel="noopener noreferrer">GitHub</a>
-        </div>
-      </header>
-
-      <div id="welcome-overlay" class="welcome-overlay">
-        <div class="welcome-card">
-          <div class="kicker">THE SOLAR FOUNDRY · ${PROFILE.location}</div>
-          <h1>${PROFILE.shortName}</h1>
-          <p>
-            <strong>${PROFILE.headline}</strong>. Inspired by my industrial ERP work at
-            <strong>Energía Solar</strong>, fintech integrations at <strong>Colurs</strong>, and cloud data platforms:
-            click any architectural station (or pilot the solar drone with <strong>WASD</strong>) to dispatch golden solar billets, energize the foundry grid, and explore my real experience &amp; 6 live production systems.
-          </p>
-          <div class="btn-row">
-            <button type="button" class="btn btn-coral" id="btn-enter-foundry">Enter the Foundry ⚡</button>
-            <button type="button" class="btn btn-ink" data-select-station="experience">Career &amp; CV</button>
-            <button type="button" class="btn btn-paper" data-open-drawer="projects-all">6 Live Projects</button>
+            <span>
+              <i id="status-dot" class="status-dot"></i>
+              <em id="status-text" style="font-style:normal;">edmarod.com · Live</em>
+            </span>
+          </div>
+          <div class="brand-actions">
+            <button type="button" class="hud-btn" id="btn-cv">CV</button>
+            <button type="button" class="hud-btn" id="btn-manifest">6 Apps</button>
           </div>
         </div>
+
+        <nav class="hud-panel route-bar" id="route-bar" aria-label="Highway Depots">
+          ${HIGHWAY_STOPS.map(
+            (s) => `
+            <button type="button" class="route-pill" data-stop-id="${s.id}" title="Fast-forward to ${s.title}">
+              <span class="idx">${s.index}</span>
+              <span>${s.shortLabel}</span>
+            </button>`,
+          ).join('')}
+        </nav>
+
+        <div class="hud-panel hud-right-tools">
+          <div class="score-block">
+            <span class="score-label">FREIGHT SCORE</span>
+            <span class="score-val"><span id="hud-score">0</span><span id="hud-combo" class="combo-tag" style="display:none;">×2</span></span>
+          </div>
+          <button type="button" class="hud-btn" id="btn-autopilot" title="Toggle Auto-Pilot (P)">AUTO-PILOT</button>
+          <button type="button" class="hud-btn" id="btn-mute" title="Toggle Audio">SFX ON</button>
+        </div>
       </div>
 
-      <div id="zone-prompt" class="zone-prompt" role="status">
-        <div>
-          <strong id="zone-prompt-title">SOLAR CORE</strong>
-          <span id="zone-prompt-sub">Press Enter to inspect station</span>
+      <div class="hud-bottom">
+        <div class="hud-panel dash-card">
+          <div class="speed-gauge">
+            <span id="hud-speed" class="speed-num">80</span>
+            <span class="speed-unit">KM/H</span>
+          </div>
+          <div class="next-stop-box">
+            <span id="hud-next-kicker" class="next-stop-kicker">NEXT DEPOT · 190M</span>
+            <span id="hud-next-name" class="next-stop-name">01 · HQ · Edilberto Rodríguez</span>
+          </div>
         </div>
-        <button type="button" class="btn btn-coral" id="btn-open-proximity" style="padding:6px 13px;border-radius:999px;">
-          Inspect [Enter]
-        </button>
+
+        <div id="dock-prompt" class="dock-prompt">
+          <div class="dock-prompt-copy">
+            <strong id="dock-title">EXIT 01 · HQ · EDILBERTO</strong>
+            <span id="dock-sub">Pull into right bay or press [E] to unload · Keep straight to race</span>
+          </div>
+          <button type="button" id="btn-dock-now" class="dock-cta">Unload Container [E]</button>
+        </div>
+
+        <div class="hud-panel key-hints">
+          <span><span class="key-cap">A</span>/<span class="key-cap">D</span> Steer</span>
+          <span><span class="key-cap">W</span>/<span class="key-cap">S</span> Speed</span>
+          <span><span class="key-cap">SPACE</span> Boost</span>
+          <span><span class="key-cap">E</span> Unload</span>
+          <span><span class="key-cap">P</span> Auto</span>
+        </div>
+
+        <div class="touch-controls">
+          <button type="button" class="touch-btn" id="touch-left" aria-label="Steer Left">◀</button>
+          <button type="button" class="touch-btn" id="touch-right" aria-label="Steer Right">▶</button>
+          <button type="button" class="touch-btn is-boost" id="touch-boost">TURBO</button>
+        </div>
       </div>
+    </div>
 
-      <aside class="pill-card grid-hud" aria-label="Solar Foundry Grid Output">
-        <div class="grid-top">
-          <span class="grid-kw"><span id="hud-kw">120</span> <small>/ 950 kW</small></span>
-          <span id="hud-stations" class="grid-stations">1 / 9 ONLINE</span>
-        </div>
-        <div class="grid-bar-track"><div id="hud-grid-fill" class="grid-bar-fill"></div></div>
-        <div class="grid-actions">
-          <button type="button" class="mini-btn accent" id="btn-energize-all">Energize Full Grid ⚡</button>
-          <button type="button" class="mini-btn" id="btn-overview">Reset View</button>
-        </div>
-      </aside>
+    <div id="drawer-backdrop" class="drawer-backdrop"></div>
+    <aside id="drawer-sheet" class="drawer-sheet" aria-hidden="true"></aside>
+  </div>
+`
 
-      <aside class="pill-card controls-hud">
-        <span>Click station to energize</span>
-        <span>·</span>
-        <span>Drag to orbit</span>
-        <span>·</span>
-        <span>WASD pilot drone</span>
-      </aside>
+// DOM references
+const canvasMount = document.getElementById('canvas-mount')!
+const loader = document.getElementById('loader')!
+const loaderFill = document.getElementById('loader-fill')!
+const loaderPct = document.getElementById('loader-pct')!
+const toastStack = document.getElementById('toast-stack')!
+const statusDot = document.getElementById('status-dot')!
+const statusText = document.getElementById('status-text')!
+const routeBar = document.getElementById('route-bar')!
+const hudScore = document.getElementById('hud-score')!
+const hudCombo = document.getElementById('hud-combo')!
+const hudSpeed = document.getElementById('hud-speed')!
+const hudNextKicker = document.getElementById('hud-next-kicker')!
+const hudNextName = document.getElementById('hud-next-name')!
+const dockPrompt = document.getElementById('dock-prompt')!
+const dockTitle = document.getElementById('dock-title')!
+const btnAutopilot = document.getElementById('btn-autopilot')!
+const btnMute = document.getElementById('btn-mute')!
+const btnDockNow = document.getElementById('btn-dock-now')!
+const drawerBackdrop = document.getElementById('drawer-backdrop')!
+const drawerSheet = document.getElementById('drawer-sheet')!
 
-      <div id="drawer-backdrop" class="drawer-backdrop" aria-hidden="true">
-        <div id="drawer" class="drawer" role="dialog" aria-modal="true"></div>
-      </div>
+let telemetry: EcosystemTelemetry | null = null
+let activeStop: HighwayStop | null = null
 
-      <div id="toast" class="toast" style="display:none;"></div>
-    `
-
-    const pinsLayer = document.getElementById('pins-layer')!
-    for (const st of FOUNDRY_STATIONS) {
-      const btn = document.createElement('button')
-      btn.type = 'button'
-      btn.className = `station-pin${st.id === 'about' ? ' energized' : ''}`
-      btn.style.setProperty('--pin-accent', st.accent)
-      btn.innerHTML = `
-        <span class="pin-led"></span>
-        <span>${st.shortLabel.toUpperCase()}</span>
-        <span class="pin-meta" data-pin-meta="${st.id}">${st.kw} kW</span>
-      `
-      btn.addEventListener('click', () => this.selectStation(st))
-      pinsLayer.appendChild(btn)
-      this.pinEls.set(st.id, btn)
-    }
+function showToast(text: string, tone: 'gold' | 'emerald' | 'coral' = 'gold'): void {
+  const el = document.createElement('div')
+  el.className = `toast-pill tone-${tone}`
+  el.textContent = text
+  toastStack.appendChild(el)
+  while (toastStack.children.length > 3) {
+    toastStack.firstChild?.remove()
   }
-
-  private initScene(): void {
-    const host = document.getElementById('foundry-host')!
-    if (!isWebGLAvailable()) {
-      this.dismissWelcome()
-      this.openDrawer({ kind: 'about' })
-      return
-    }
-
-    this.scene = new SolarFoundryScene(host, {
-      onHoverChange: (id) => {
-        this.hoveredId = id
-        this.syncPinHighlights()
-      },
-      onSelectStation: (st) => this.selectStation(st),
-      onProximityChange: (st) => this.handleProximity(st),
-      onGridProgress: (prog) => this.updateGridHud(prog),
-      onAnchorsUpdate: (anchors) => this.positionPins(anchors),
-    })
-  }
-
-  private handleInitialRoute(): void {
-    const path = window.location.pathname.replace(/\/+$/, '') || '/'
-    if (path === '/experience') {
-      this.selectStation(STATION_BY_ID.experience)
-    } else if (path === '/skills') {
-      this.selectStation(STATION_BY_ID.skills)
-    } else if (path === '/projects' || path === '/systems') {
-      this.openDrawer({ kind: 'projects-all' })
-    } else if (path.startsWith('/projects/')) {
-      const slug = path.replace('/projects/', '')
-      if (PROJECT_BY_SLUG[slug] && STATION_BY_ID[slug]) {
-        this.selectStation(STATION_BY_ID[slug])
-      }
-    }
-  }
-
-  private dismissWelcome(): void {
-    if (!this.welcomeVisible) return
-    this.welcomeVisible = false
-    document.getElementById('welcome-overlay')!.classList.add('hidden')
-  }
-
-  private showToast(msg: string): void {
-    const el = document.getElementById('toast')!
-    el.textContent = msg
-    el.style.display = 'block'
-    window.clearTimeout(Number(el.dataset.tid || 0))
-    const tid = window.setTimeout(() => {
-      el.style.display = 'none'
-    }, 3000)
-    el.dataset.tid = String(tid)
-  }
-
-  private positionPins(anchors: StationAnchor[]): void {
-    const hideAll = Boolean(this.openDrawerView)
-    for (const a of anchors) {
-      const el = this.pinEls.get(a.id)
-      if (!el) continue
-      if (hideAll || !a.visible) {
-        el.style.display = 'none'
-        continue
-      }
-      el.style.display = 'inline-flex'
-      el.style.left = `${a.x.toFixed(1)}px`
-      el.style.top = `${a.y.toFixed(1)}px`
-      el.classList.toggle('energized', a.energized)
-    }
-  }
-
-  private syncPinHighlights(): void {
-    for (const [id, el] of this.pinEls.entries()) {
-      el.classList.toggle('active', id === this.hoveredId)
-    }
-  }
-
-  private updateGridHud(prog: GridProgress): void {
-    document.getElementById('hud-kw')!.textContent = String(prog.activeKw)
-    document.getElementById('hud-stations')!.textContent = `${prog.energizedCount} / ${prog.totalCount} ONLINE`
-    const pct = Math.round((prog.activeKw / prog.totalKw) * 100)
-    document.getElementById('hud-grid-fill')!.style.width = `${pct}%`
-
-    if (prog.overdrive && !this.overdriveCelebrated) {
-      this.overdriveCelebrated = true
-      this.showToast(`⚡ Full Solar Grid Online — ${prog.totalKw} kW across all 9 stations!`)
-    }
-  }
-
-  private handleProximity(st: FoundryStation | null): void {
-    this.proximityStation = st
-    const prompt = document.getElementById('zone-prompt')!
-    if (st && !this.openDrawerView && !this.welcomeVisible) {
-      document.getElementById('zone-prompt-title')!.textContent = st.label
-      document.getElementById('zone-prompt-sub')!.textContent = st.subtitle
-      prompt.classList.add('visible')
-    } else {
-      prompt.classList.remove('visible')
-    }
-  }
-
-  private stationToDrawer(st: FoundryStation): DrawerView {
-    if (st.kind === 'project' && st.projectSlug) {
-      return { kind: 'project', slug: st.projectSlug }
-    }
-    if (st.kind === 'experience') return { kind: 'experience' }
-    if (st.kind === 'skills') return { kind: 'skills' }
-    return { kind: 'about' }
-  }
-
-  private selectStation(st: FoundryStation): void {
-    this.dismissWelcome()
-    this.scene?.focusStation(st.id)
-    this.openDrawer(this.stationToDrawer(st))
-  }
-
-  private openDrawer(view: DrawerView): void {
-    this.dismissWelcome()
-    this.openDrawerView = view
-    this.scene?.setPaused(true)
-    document.getElementById('zone-prompt')!.classList.remove('visible')
-
-    const drawer = document.getElementById('drawer')!
-    drawer.innerHTML = renderDrawer(view, this.telemetry)
-    const backdrop = document.getElementById('drawer-backdrop')!
-    backdrop.classList.add('open')
-    backdrop.setAttribute('aria-hidden', 'false')
-  }
-
-  private closeDrawer(): void {
-    this.openDrawerView = null
-    this.scene?.setPaused(false)
-    this.scene?.focusStation(null)
-    const backdrop = document.getElementById('drawer-backdrop')!
-    backdrop.classList.remove('open')
-    backdrop.setAttribute('aria-hidden', 'true')
-  }
-
-  private async loadTelemetry(): Promise<void> {
-    const data = await fetchEcosystemTelemetry()
-    const statusText = document.getElementById('status-text')!
-    if (!data) {
-      statusText.textContent = 'Edge Systems Live'
-      return
-    }
-    this.telemetry = data
-    this.scene?.applyTelemetry(data)
-
-    const active = Object.values(data.services).filter((s) => s.status === 'operational').length
-    statusText.textContent = `${active} Systems Operational`
-
-    for (const st of FOUNDRY_STATIONS) {
-      if (!st.projectSlug) continue
-      const key = st.projectSlug === 'engineering-platform' ? 'platform' : st.projectSlug
-      const svc = data.services[key]
-      const metaEl = document.querySelector<HTMLElement>(`[data-pin-meta="${st.id}"]`)
-      if (metaEl && svc?.latencyMs != null) {
-        metaEl.textContent = `${svc.latencyMs}ms · ${st.kw}kW`
-      }
-    }
-
-    if (this.openDrawerView) {
-      document.getElementById('drawer')!.innerHTML = renderDrawer(this.openDrawerView, this.telemetry)
-    }
-  }
-
-  private bindEvents(): void {
-    document.getElementById('btn-enter-foundry')!.addEventListener('click', () => {
-      this.dismissWelcome()
-    })
-
-    document.getElementById('btn-energize-all')!.addEventListener('click', () => {
-      this.dismissWelcome()
-      this.scene?.energizeAll()
-      this.showToast('Dispatching solar billets to all foundry stations...')
-    })
-
-    document.getElementById('btn-overview')!.addEventListener('click', () => {
-      this.closeDrawer()
-    })
-
-    document.getElementById('btn-open-proximity')!.addEventListener('click', () => {
-      if (this.proximityStation) this.selectStation(this.proximityStation)
-    })
-
-    document.addEventListener('click', (e) => {
-      const el = e.target as HTMLElement | null
-      if (!el) return
-
-      if (el.id === 'drawer-backdrop' || el.closest('[data-close-drawer]')) {
-        this.closeDrawer()
-        return
-      }
-
-      const stBtn = el.closest<HTMLElement>('[data-select-station]')
-      if (stBtn?.dataset.selectStation && STATION_BY_ID[stBtn.dataset.selectStation]) {
-        this.selectStation(STATION_BY_ID[stBtn.dataset.selectStation])
-        return
-      }
-
-      const tpProj = el.closest<HTMLElement>('[data-teleport-project]')
-      if (tpProj?.dataset.teleportProject && STATION_BY_ID[tpProj.dataset.teleportProject]) {
-        this.selectStation(STATION_BY_ID[tpProj.dataset.teleportProject])
-        return
-      }
-
-      const openDr = el.closest<HTMLElement>('[data-open-drawer]')
-      if (openDr?.dataset.openDrawer) {
-        const key = openDr.dataset.openDrawer
-        if (key === 'about' || key === 'experience' || key === 'skills' || key === 'projects-all') {
-          this.openDrawer({ kind: key })
-        }
-      }
-    })
-
-    window.addEventListener('keydown', (e) => {
-      if (
-        this.welcomeVisible &&
-        ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)
-      ) {
-        this.dismissWelcome()
-      }
-      if (e.code === 'Escape' && this.openDrawerView) {
-        this.closeDrawer()
-      } else if (e.code === 'Enter' && !this.openDrawerView && this.proximityStation && !this.welcomeVisible) {
-        this.selectStation(this.proximityStation)
-      }
-    })
-  }
+  window.setTimeout(() => {
+    el.style.transition = 'opacity 0.25s ease'
+    el.style.opacity = '0'
+    window.setTimeout(() => el.remove(), 260)
+  }, 2100)
 }
 
-new SolarFoundryApp()
+function openDrawer(view: DrawerView, stop?: HighwayStop): void {
+  activeStop = stop ?? null
+  let nextStop: HighwayStop | undefined
+  if (stop) {
+    const idx = HIGHWAY_STOPS.findIndex((s) => s.id === stop.id)
+    nextStop = HIGHWAY_STOPS[(idx + 1) % HIGHWAY_STOPS.length]
+  }
+  drawerSheet.innerHTML = renderDrawer(view, telemetry, nextStop?.id, nextStop?.shortLabel)
+  drawerSheet.classList.add('is-open')
+  drawerSheet.setAttribute('aria-hidden', 'false')
+  drawerBackdrop.classList.add('is-open')
+}
+
+function closeDrawer(): void {
+  drawerSheet.classList.remove('is-open')
+  drawerSheet.setAttribute('aria-hidden', 'true')
+  drawerBackdrop.classList.remove('is-open')
+  activeStop = null
+  game.resumeHighway()
+}
+
+const game = new HighwayGame(canvasMount, {
+  onLoadProgress: (ratio) => {
+    const pct = Math.round(ratio * 100)
+    loaderFill.style.width = `${pct}%`
+    loaderPct.textContent = `${pct}%`
+  },
+  onReady: () => {
+    loader.classList.add('is-hidden')
+    showToast('GOLDEN-HOUR HIGHWAY READY · DODGE TRAFFIC OR PULL INTO ANY DEPOT', 'gold')
+  },
+  onEventToast: (text, tone) => {
+    showToast(text, tone)
+  },
+  onStopUnloaded: (stop) => {
+    openDrawer(stop.drawerView, stop)
+  },
+  onHudUpdate: (hud: HighwayHudSnapshot) => {
+    hudSpeed.textContent = String(hud.speedKmh)
+    hudSpeed.classList.toggle('is-boost', hud.boosting)
+    hudScore.textContent = hud.score.toLocaleString('en-US')
+
+    if (hud.combo > 1) {
+      hudCombo.style.display = 'inline-block'
+      hudCombo.textContent = `×${hud.combo}`
+    } else {
+      hudCombo.style.display = 'none'
+    }
+
+    hudNextKicker.textContent = `NEXT DEPOT · ${hud.nextStopDistance}M · ${hud.deliveredCount}/9 DELIVERED`
+    hudNextName.textContent = `${hud.nextStop.index} · ${hud.nextStop.title}`
+
+    btnAutopilot.classList.toggle('is-active', hud.autopilot)
+    btnAutopilot.textContent = hud.autopilot ? 'AUTO: ON' : 'AUTO-PILOT'
+    btnMute.textContent = hud.muted ? 'SFX OFF' : 'SFX ON'
+
+    // Highlight route pills
+    const pills = routeBar.querySelectorAll<HTMLButtonElement>('[data-stop-id]')
+    for (const pill of pills) {
+      const id = pill.dataset.stopId ?? ''
+      pill.classList.toggle('is-delivered', hud.deliveredIds.includes(id))
+      pill.classList.toggle('is-next', id === hud.nextStop.id)
+    }
+
+    // Show approach prompt ONLY when near a bay while driving
+    if (hud.mode === 'driving' && hud.nearestStop) {
+      dockPrompt.classList.add('is-visible')
+      dockTitle.textContent = `EXIT ${hud.nearestStop.index} · ${hud.nearestStop.title.toUpperCase()}`
+    } else {
+      dockPrompt.classList.remove('is-visible')
+    }
+  },
+})
+
+// Route bar fast-forward click
+routeBar.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-stop-id]')
+  if (!btn?.dataset.stopId) return
+  if (drawerSheet.classList.contains('is-open')) {
+    drawerSheet.classList.remove('is-open')
+    drawerBackdrop.classList.remove('is-open')
+  }
+  game.fastForwardToStop(btn.dataset.stopId)
+})
+
+document.getElementById('btn-cv')!.addEventListener('click', () => {
+  openDrawer({ kind: 'about' }, HIGHWAY_STOPS[0])
+})
+
+document.getElementById('btn-manifest')!.addEventListener('click', () => {
+  openDrawer({ kind: 'projects-all' })
+})
+
+btnAutopilot.addEventListener('click', () => {
+  game.toggleAutopilot()
+})
+
+btnMute.addEventListener('click', () => {
+  game.toggleMute()
+})
+
+btnDockNow.addEventListener('click', () => {
+  game.dockNearestStop()
+})
+
+drawerBackdrop.addEventListener('click', closeDrawer)
+
+drawerSheet.addEventListener('click', (e) => {
+  const target = e.target as HTMLElement
+  if (target.closest('[data-close-drawer]')) {
+    closeDrawer()
+    return
+  }
+  const openAttr = target.closest<HTMLElement>('[data-open-drawer]')?.dataset.openDrawer
+  if (openAttr === 'about' || openAttr === 'experience' || openAttr === 'skills' || openAttr === 'projects-all') {
+    openDrawer({ kind: openAttr }, activeStop ?? undefined)
+    return
+  }
+  const jumpStop = target.closest<HTMLElement>('[data-jump-stop]')?.dataset.jumpStop
+  if (jumpStop) {
+    drawerSheet.classList.remove('is-open')
+    drawerBackdrop.classList.remove('is-open')
+    game.fastForwardToStop(jumpStop)
+  }
+})
+
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'Escape' && drawerSheet.classList.contains('is-open')) {
+    closeDrawer()
+  }
+})
+
+// Mobile touch controls
+let touchSteer = 0
+let touchBoost = false
+const syncTouch = () => game.setTouchInput(touchSteer, touchBoost, false)
+
+const bindHold = (id: string, onDown: () => void, onUp: () => void) => {
+  const el = document.getElementById(id)!
+  el.addEventListener('pointerdown', (e) => {
+    e.preventDefault()
+    onDown()
+    syncTouch()
+  })
+  const release = () => {
+    onUp()
+    syncTouch()
+  }
+  el.addEventListener('pointerup', release)
+  el.addEventListener('pointerleave', release)
+  el.addEventListener('pointercancel', release)
+}
+
+bindHold('touch-left', () => (touchSteer = -1), () => (touchSteer = 0))
+bindHold('touch-right', () => (touchSteer = 1), () => (touchSteer = 0))
+bindHold('touch-boost', () => (touchBoost = true), () => (touchBoost = false))
+
+// Hydrate live telemetry from https://status.edmarod.com/api/status
+void fetchEcosystemTelemetry().then((data) => {
+  if (!data) return
+  telemetry = data
+  game.applyTelemetry(data)
+  const count = Object.keys(data.services).length
+  const ok = Object.values(data.services).filter((s) => s.status === 'operational').length
+  statusText.textContent = `${ok}/${count} systems operational`
+  statusDot.style.background = ok === count ? '#22c55e' : '#f59e0b'
+})
