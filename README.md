@@ -1,15 +1,15 @@
-# edmarod.com — Interactive 3D Engineering Portfolio (Three.js)
+# edmarod.com — Playable 3D Diorama Portfolio (Three.js)
 
-Portafolio interactivo en **Three.js + TypeScript + Vite** desplegado en **Cloudflare Workers Static Assets (\$0/mes)**.
+Portafolio interactivo jugable en **Three.js + TypeScript + Vite** con estética de diorama soleado, desplegado en **Cloudflare Workers Static Assets (\$0/mes)**.
 
 - **URL en vivo:** `https://edmarod.com` / `https://www.edmarod.com`
-- **Telemetría en tiempo real:** hidratada desde `https://status.edmarod.com/api/status`
+- **Telemetría en tiempo real:** conectada a `https://status.edmarod.com/api/status`
 
-## Arquitectura 3D & UI
+## Experiencia jugable & contenido real
 
-- **Ecosistema Orbital 3D (`src/scene/`):** núcleo central con shader GLSL Fresnel personalizado, suelo radar polar, 6 esculturas 3D únicas por sistema (`WeGotYou`, `Data / ML`, `Support`, `Excel Engine`, `Docs Hub`, `Platform Core`) y paquetes de telemetría viajando sobre conductos Bézier.
-- **Coreografía de cámara y HUD Dark Technical Precision (`src/ui/`):** etiquetas 3D proyectadas a coordenadas de pantalla a 60fps, inspector lateral con métricas reales y accesos directos, vista catálogo filtrable (`02 / Systems Index`) y vista de arquitectura Zero-SPOF (`03 / Architecture`).
-- **Accesibilidad y rendimiento:** `devicePixelRatio <= 2`, modo `Motion: Calm` (`prefers-reduced-motion`) y fallback automático si WebGL no está disponible.
+- **Buggy Rally 3D con física arcade (`src/game/`):** conducción `WASD` / Flechas + `Space/Shift` Turbo Boost + controles táctiles móviles, rampas de salto, bolos/conos/cajas tumbables con física, 8 estrellas coleccionables y sombras suaves en tiempo real (`PCFSoftShadowMap`).
+- **Historia y CV real (`src/data/profile.ts`):** perfil de **Edilberto Mario Rodríguez Fontalvo** (Barranquilla, Colombia), experiencia en **Energía Solar** (ERP Alutions), **Colurs** (Bre-B Fintech, Didit KYC, Bitso), proyectos independientes en AWS/ML/ETL, **Appalanca**, formación en **Universidad del Norte** (Beca Progreso Combarranquilla — Estudiante Distinguido) y certificaciones.
+- **Fast-Travel para reclutadores (`src/ui/`):** barra superior y minimapa interactivo en 1 clic para teletransportarse y abrir cualquier sección o cualquiera de los 6 proyectos en producción sin obligación de manejar.
 
 ## Desarrollo local
 

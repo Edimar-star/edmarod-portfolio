@@ -1,9 +1,9 @@
-import type { Project } from '../data/projects'
+import { PROFILE } from '../data/profile'
+import { PROJECT_BY_SLUG, PROJECTS, type Project } from '../data/projects'
 import {
   statusColorHex,
   statusLabel,
   type EcosystemTelemetry,
-  type ServiceTelemetry,
 } from '../services/status'
 
 function esc(str: string): string {
@@ -14,241 +14,271 @@ function esc(str: string): string {
     .replace(/"/g, '&quot;')
 }
 
-export function getTelemetryFor(
-  project: Project,
-  telemetry: EcosystemTelemetry | null,
-): ServiceTelemetry | null {
-  if (!telemetry) return null
-  return telemetry.services[project.statusId] ?? null
+export type DrawerView =
+  | { kind: 'about' }
+  | { kind: 'experience' }
+  | { kind: 'skills' }
+  | { kind: 'projects-all' }
+  | { kind: 'project'; slug: string }
+
+export function renderDrawer(view: DrawerView, telemetry: EcosystemTelemetry | null): string {
+  switch (view.kind) {
+    case 'about':
+      return renderAboutDrawer()
+    case 'experience':
+      return renderExperienceDrawer()
+    case 'skills':
+      return renderSkillsDrawer()
+    case 'projects-all':
+      return renderAllProjectsDrawer(telemetry)
+    case 'project': {
+      const p = PROJECT_BY_SLUG[view.slug] ?? PROJECTS[0]
+      return renderSingleProjectDrawer(p, telemetry)
+    }
+  }
 }
 
-export function renderInspectorContent(
-  project: Project,
-  telemetry: EcosystemTelemetry | null,
-): string {
-  const svc = getTelemetryFor(project, telemetry)
-  const status = svc?.status ?? (project.statusId === 'platform' ? 'operational' : 'operational')
-  const color = statusColorHex(status)
-  const label = statusLabel(status)
-  const latency = svc?.latencyMs != null ? `${svc.latencyMs} ms` : 'Edge / Core'
-  const uptime = svc?.uptime24h != null ? `${svc.uptime24h}% (24h)` : 'Zero-SPOF'
-
-  const secondaryHtml =
-    project.secondaryLinks && project.secondaryLinks.length > 0
-      ? `
-        <div>
-          <div class="section-label">Live Surfaces</div>
-          <div class="hero-actions">
-            ${project.secondaryLinks
-              .map(
-                (l) =>
-                  `<a class="btn btn-ghost" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.label)} ↗</a>`,
-              )
-              .join('')}
-          </div>
-        </div>
-      `
-      : ''
-
+function renderAboutDrawer(): string {
+  const ed = PROFILE.education
   return `
-    <div class="inspector-head">
+    <div class="drawer-head">
       <div>
-        <div class="eyebrow" style="color:${esc(project.accentHex)};margin-bottom:2px;">
-          SYSTEM ${esc(project.index)} · ${esc(project.phase)}
-        </div>
-        <h2>${esc(project.name)}</h2>
-        <div class="detail-copy">${esc(project.tagline)}</div>
+        <div class="kicker">START PLAZA · ABOUT ME</div>
+        <h2>${esc(PROFILE.fullName)}</h2>
+        <div class="meta-line">${esc(PROFILE.location)} · ${esc(PROFILE.languages.join(' · '))}</div>
       </div>
-      <button type="button" class="inspector-close" data-action="close-inspector" aria-label="Close inspector">✕</button>
+      <button type="button" class="drawer-close" data-close-drawer aria-label="Close">✕</button>
     </div>
-
-    <div class="inspector-body">
-      <div class="telemetry-strip">
-        <span style="display:inline-flex;align-items:center;gap:7px;color:${color};font-weight:600;">
-          <span class="status-dot" style="background:${color};box-shadow:0 0 8px ${color};"></span>
-          ${esc(label)}
-        </span>
-        <span style="color:#94a3b8;">${esc(latency)} · ${esc(uptime)}</span>
+    <div class="drawer-body">
+      <div class="editorial-card">
+        <h3>${esc(PROFILE.headline)}</h3>
+        <p style="margin:8px 0 0;font-size:14px;line-height:1.6;color:var(--ink-soft);">
+          ${esc(PROFILE.summary)}
+        </p>
+        <div class="btn-row" style="margin-top:14px;">
+          <a class="btn btn-coral" href="mailto:${esc(PROFILE.email)}">Email Me ✉</a>
+          <a class="btn btn-ink" href="${esc(PROFILE.linkedin)}" target="_blank" rel="noopener noreferrer">LinkedIn ↗</a>
+          <a class="btn btn-paper" href="${esc(PROFILE.github)}" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+          <a class="btn btn-paper" href="${esc(PROFILE.docsUrl)}" target="_blank" rel="noopener noreferrer">Docs &amp; Build Log</a>
+        </div>
       </div>
 
-      <div class="metrics-row">
-        ${project.metrics
-          .map(
-            (m) => `
-          <div class="metric-box">
-            <span>${esc(m.label)}</span>
-            <strong style="color:${esc(project.accentHex)};">${esc(m.value)}</strong>
-          </div>`,
-          )
-          .join('')}
+      <div class="editorial-card">
+        <div class="kicker">EDUCATION &amp; HONORS</div>
+        <h3>${esc(ed.institution)}</h3>
+        <div class="meta-line">${esc(ed.degree)} · ${esc(ed.period)} · ${esc(ed.location)}</div>
+        <div class="chip-row">
+          <span class="chip" style="background:#fef3c7;border-color:#f59e0b;color:#92400e;">★ ${esc(ed.honors)}</span>
+        </div>
       </div>
 
-      <div>
-        <div class="section-label">Architecture Flow</div>
-        <div class="arch-chain">
-          ${project.architecture
-            .map((step, i) =>
-              i === 0
-                ? `<span class="arch-step">${esc(step)}</span>`
-                : `<span class="arch-arrow">→</span><span class="arch-step">${esc(step)}</span>`,
-            )
+      <div class="editorial-card">
+        <div class="kicker">CERTIFICATIONS</div>
+        <ul class="bullet-list">
+          ${PROFILE.certifications
+            .map((c) => `<li><strong>${esc(c.title)}</strong> — ${esc(c.issuer)} (${esc(c.year)})</li>`)
             .join('')}
-        </div>
-      </div>
-
-      ${secondaryHtml}
-
-      <div>
-        <div class="section-label">Problem &amp; Engineering Solution</div>
-        <p class="detail-copy" style="margin-bottom:6px;"><strong>Reto:</strong> ${esc(project.problem)}</p>
-        <p class="detail-copy"><strong>Solución:</strong> ${esc(project.solution)}</p>
-      </div>
-
-      <div>
-        <div class="section-label">Key Capabilities</div>
-        <ul class="detail-list">
-          ${project.features.map((f) => `<li>${esc(f)}</li>`).join('')}
         </ul>
       </div>
 
-      <div>
-        <div class="section-label">Hard Challenges Solved</div>
-        <ul class="detail-list">
-          ${project.challenges.map((c) => `<li>${esc(c)}</li>`).join('')}
-        </ul>
-      </div>
-
-      <div>
-        <div class="section-label">Stack</div>
-        <div class="stack-chips">
-          ${project.stack.map((s) => `<span class="chip">${esc(s)}</span>`).join('')}
-        </div>
-      </div>
-    </div>
-
-    <div class="inspector-foot">
-      <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <a class="btn btn-primary" href="${esc(project.liveUrl)}" target="_blank" rel="noopener noreferrer">Launch Live ↗</a>
-        <a class="btn btn-ghost" href="${esc(project.docsUrl)}" target="_blank" rel="noopener noreferrer">Build Log</a>
-        <a class="btn btn-ghost" href="${esc(project.repoUrl)}" target="_blank" rel="noopener noreferrer">GitHub</a>
-      </div>
-      <div style="display:flex;gap:6px;">
-        <button type="button" class="btn btn-ghost" data-action="prev-project" title="Previous (Left Arrow)">←</button>
-        <button type="button" class="btn btn-ghost" data-action="next-project" title="Next (Right Arrow)">→</button>
+      <div class="btn-row">
+        <button type="button" class="btn btn-ink" data-open-drawer="experience">View Experience Timeline →</button>
+        <button type="button" class="btn btn-paper" data-open-drawer="projects-all">Browse 6 Live Systems</button>
       </div>
     </div>
   `
 }
 
-export function renderCatalogCards(
-  projects: Project[],
-  filter: 'all' | 'data-ai' | 'vps' | 'edge',
-  telemetry: EcosystemTelemetry | null,
-): string {
-  const list = filter === 'all' ? projects : projects.filter((p) => p.category === filter)
-  return list
-    .map((p) => {
-      const svc = getTelemetryFor(p, telemetry)
-      const status = svc?.status ?? 'operational'
-      const color = statusColorHex(status)
-      const latencyText = svc?.latencyMs != null ? `${svc.latencyMs} ms` : p.phase
-      return `
-      <article class="sys-card" style="--card-accent:${esc(p.accentHex)};">
-        <div class="sys-card-top">
-          <span style="color:${esc(p.accentHex)};">SYSTEM ${esc(p.index)}</span>
-          <span style="display:inline-flex;align-items:center;gap:6px;color:${color};">
-            <span class="status-dot" style="background:${color};box-shadow:0 0 6px ${color};"></span>
-            ${esc(latencyText)}
-          </span>
+function renderExperienceDrawer(): string {
+  return `
+    <div class="drawer-head">
+      <div>
+        <div class="kicker">NORTH HIGHWAY · CAREER TIMELINE</div>
+        <h2>Professional Experience</h2>
+        <div class="meta-line">Enterprise ERP · Fintech Integrations · Cloud Data/ML · Web Marketplaces</div>
+      </div>
+      <button type="button" class="drawer-close" data-close-drawer aria-label="Close">✕</button>
+    </div>
+    <div class="drawer-body">
+      ${PROFILE.experience
+        .map(
+          (job) => `
+        <article class="editorial-card">
+          <div class="timeline-item" style="border-left-color:${esc(job.accent)};">
+            <div class="meta-line" style="margin-bottom:2px;color:${esc(job.accent)};font-weight:700;">
+              ${esc(job.period)} · ${esc(job.location)}
+            </div>
+            <h3>${esc(job.company)} — ${esc(job.role)}</h3>
+            <ul class="bullet-list" style="margin-top:8px;">
+              ${job.highlights.map((h) => `<li>${esc(h)}</li>`).join('')}
+            </ul>
+            <div class="chip-row">
+              ${job.stack.map((s) => `<span class="chip">${esc(s)}</span>`).join('')}
+            </div>
+          </div>
+        </article>
+      `,
+        )
+        .join('')}
+
+      <div class="btn-row">
+        <button type="button" class="btn btn-coral" data-open-drawer="skills">Technical Skills &amp; Education →</button>
+        <a class="btn btn-paper" href="${esc(PROFILE.linkedin)}" target="_blank" rel="noopener noreferrer">Full LinkedIn Profile ↗</a>
+      </div>
+    </div>
+  `
+}
+
+function renderSkillsDrawer(): string {
+  const ed = PROFILE.education
+  return `
+    <div class="drawer-head">
+      <div>
+        <div class="kicker">EAST STUDIO · TECHNICAL STACK &amp; EDUCATION</div>
+        <h2>Skills, Cloud &amp; Credentials</h2>
+        <div class="meta-line">${esc(ed.institution)} · ${esc(PROFILE.languages.join(' · '))}</div>
+      </div>
+      <button type="button" class="drawer-close" data-close-drawer aria-label="Close">✕</button>
+    </div>
+    <div class="drawer-body">
+      ${PROFILE.skills
+        .map(
+          (group) => `
+        <div class="editorial-card">
+          <div class="kicker" style="color:${esc(group.accent)};">${esc(group.category)}</div>
+          <div class="chip-row" style="margin-top:4px;">
+            ${group.items.map((item) => `<span class="chip">${esc(item)}</span>`).join('')}
+          </div>
         </div>
-        <h3>${esc(p.name)}</h3>
-        <p>${esc(p.tagline)}</p>
-        <div class="metrics-row">
-          ${p.metrics
+      `,
+        )
+        .join('')}
+
+      <div class="editorial-card">
+        <div class="kicker">UNIVERSITY &amp; CERTIFICATIONS</div>
+        <h3>${esc(ed.degree)} — ${esc(ed.institution)}</h3>
+        <div class="meta-line">${esc(ed.period)} · ${esc(ed.honors)}</div>
+        <ul class="bullet-list">
+          ${PROFILE.certifications
+            .map((c) => `<li><strong>${esc(c.title)}</strong> (${esc(c.issuer)}, ${esc(c.year)})</li>`)
+            .join('')}
+        </ul>
+      </div>
+    </div>
+  `
+}
+
+function renderAllProjectsDrawer(telemetry: EcosystemTelemetry | null): string {
+  return `
+    <div class="drawer-head">
+      <div>
+        <div class="kicker">LIVE PRODUCTION ECOSYSTEM · 6 SYSTEMS</div>
+        <h2>Projects on edmarod.com</h2>
+        <div class="meta-line">Click any project to drive there or launch its live production app</div>
+      </div>
+      <button type="button" class="drawer-close" data-close-drawer aria-label="Close">✕</button>
+    </div>
+    <div class="drawer-body">
+      ${PROJECTS.map((p) => {
+        const svc = telemetry?.services[p.statusId]
+        const color = statusColorHex(svc?.status ?? 'operational')
+        const ms = svc?.latencyMs != null ? `${svc.latencyMs} ms` : p.phase
+        return `
+        <article class="editorial-card" style="border-top:3px solid ${esc(p.accentHex)};">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+            <span class="kicker" style="color:${esc(p.accentHex)};margin:0;">PROJECT ${esc(p.index)}</span>
+            <span class="meta-line" style="margin:0;color:${color};font-weight:700;">● ${esc(ms)}</span>
+          </div>
+          <h3 style="margin-top:4px;">${esc(p.name)}</h3>
+          <p style="margin:0 0 10px;font-size:13.5px;color:var(--ink-soft);line-height:1.5;">${esc(p.tagline)}</p>
+          <div class="chip-row" style="margin-bottom:12px;">
+            ${p.stack.slice(0, 6).map((s) => `<span class="chip">${esc(s)}</span>`).join('')}
+          </div>
+          <div class="btn-row">
+            <a class="btn btn-coral" href="${esc(p.liveUrl)}" target="_blank" rel="noopener noreferrer">Launch Live ↗</a>
+            <button type="button" class="btn btn-ink" data-teleport-project="${esc(p.slug)}">Drive &amp; Inspect</button>
+            <a class="btn btn-paper" href="${esc(p.repoUrl)}" target="_blank" rel="noopener noreferrer">GitHub</a>
+          </div>
+        </article>
+      `
+      }).join('')}
+    </div>
+  `
+}
+
+function renderSingleProjectDrawer(project: Project, telemetry: EcosystemTelemetry | null): string {
+  const svc = telemetry?.services[project.statusId]
+  const st = svc?.status ?? 'operational'
+  const color = statusColorHex(st)
+  const label = statusLabel(st)
+  const latency = svc?.latencyMs != null ? `${svc.latencyMs} ms` : 'Live'
+  const uptime = svc?.uptime24h != null ? `${svc.uptime24h}% (24h)` : 'Zero-SPOF'
+
+  const secondary =
+    project.secondaryLinks && project.secondaryLinks.length > 0
+      ? `
+      <div class="editorial-card">
+        <div class="kicker">LIVE ENDPOINTS</div>
+        <div class="btn-row">
+          ${project.secondaryLinks
             .map(
-              (m) => `
-            <div class="metric-box">
-              <span>${esc(m.label)}</span>
-              <strong>${esc(m.value)}</strong>
-            </div>`,
+              (l) =>
+                `<a class="btn btn-paper" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.label)} ↗</a>`,
             )
             .join('')}
         </div>
-        <div class="stack-chips">
-          ${p.stack.slice(0, 6).map((s) => `<span class="chip">${esc(s)}</span>`).join('')}
-        </div>
-        <div class="hero-actions" style="margin-top:auto;padding-top:4px;">
-          <button type="button" class="btn btn-primary" data-inspect-3d="${esc(p.slug)}">Inspect in 3D</button>
-          <a class="btn btn-ghost" href="${esc(p.liveUrl)}" target="_blank" rel="noopener noreferrer">Launch Live ↗</a>
-          <a class="btn btn-ghost" href="${esc(p.repoUrl)}" target="_blank" rel="noopener noreferrer">Repo</a>
-        </div>
-      </article>
-    `
-    })
-    .join('')
-}
+      </div>`
+      : ''
 
-export function renderArchitectureAndAbout(): string {
   return `
-    <div class="view-header">
+    <div class="drawer-head">
       <div>
-        <div class="eyebrow">ZERO-SPOF PLATFORM ARCHITECTURE · $0 EDGE + HARDENED VPS</div>
-        <h2>Infraestructura &amp; Perfil Técnico</h2>
+        <div class="kicker" style="color:${esc(project.accentHex)};">PROJECT PAVILION ${esc(project.index)} · ${esc(project.phase)}</div>
+        <h2>${esc(project.name)}</h2>
+        <div class="meta-line" style="color:${color};font-weight:700;">● ${esc(label)} · ${esc(latency)} · ${esc(uptime)}</div>
       </div>
-      <div class="hero-actions">
-        <a class="btn btn-primary" href="https://status.edmarod.com" target="_blank" rel="noopener noreferrer">Live System Status ↗</a>
-        <a class="btn btn-ghost" href="https://docs.edmarod.com/architecture/platform-overview/" target="_blank" rel="noopener noreferrer">Architecture Docs</a>
-      </div>
+      <button type="button" class="drawer-close" data-close-drawer aria-label="Close">✕</button>
     </div>
+    <div class="drawer-body">
+      <div class="metric-grid">
+        ${project.metrics
+          .map(
+            (m) => `
+          <div class="metric-box">
+            <span>${esc(m.label)}</span>
+            <strong>${esc(m.value)}</strong>
+          </div>`,
+          )
+          .join('')}
+      </div>
 
-    <div class="arch-grid">
-      <div class="arch-layer">
-        <div class="eyebrow">LAYER 01 · ZERO-SPOF EDGE ($0/MO)</div>
-        <h3>Cloudflare Workers Static Assets</h3>
-        <p>Portafolio 3D (edmarod.com), Docs Hub (docs.edmarod.com), Status Monitor externo con KV + Telegram (status.edmarod.com) y los 3 frontends de WeGotYou operan 100% independientes del VPS.</p>
-      </div>
-      <div class="arch-layer">
-        <div class="eyebrow">LAYER 02 · ZERO PUBLIC PORTS</div>
-        <h3>Cloudflare Tunnel + UFW + DOCKER-USER</h3>
-        <p>El VPS Ubuntu 26.04 no expone ningún puerto público. Reglas persistentes en DOCKER-USER (IPv4/IPv6) impiden que Docker salte UFW, y toda la administración corre por malla privada Tailscale.</p>
-      </div>
-      <div class="arch-layer">
-        <div class="eyebrow">LAYER 03 · ISOLATED WORKLOADS</div>
-        <h3>Coolify + Traefik + Multi-Stack</h3>
-        <p>Contenedores no-root con curl healthcheck (ADR-002), límites estrictos de CPU/RAM, imágenes inmutables en GHCR (Go, Python FastAPI/Flask, Node Socket.IO, Kong 3.7, DuckDB Parquet).</p>
-      </div>
-      <div class="arch-layer">
-        <div class="eyebrow">LAYER 04 · VERIFIED RESILIENCE</div>
-        <h3>PostgreSQL Aislado + Restic → R2</h3>
-        <p>Cada proyecto usa su propia base y rol en PostgreSQL 16 + Redis autenticado, respaldados diariamente con Restic cifrado hacia Cloudflare R2 y validados mediante pruebas reales de restore (58 tablas).</p>
-      </div>
-    </div>
+      ${secondary}
 
-    <div class="about-panel">
-      <div>
-        <div class="eyebrow">ABOUT · EDILBERTO RODRIGUEZ</div>
-        <h3 style="margin:0 0 10px;font-family:var(--font-display);font-size:22px;">Full-Stack, Data/ML &amp; Platform Engineering</h3>
-        <p class="detail-copy" style="margin-bottom:12px;">
-          Diseño, construyo y opero sistemas de punta a punta: desde pipelines geoespaciales en DuckDB/Parquet y modelos de Machine Learning hasta arquitecturas en tiempo real con Socket.IO, API Gateways Kong, CI/CD reproducible y seguridad de infraestructura.
-        </p>
-        <p class="detail-copy">
-          Cada proyecto de este ecosistema está desplegado con pruebas automatizadas, despliegues inmutables vía Pull Requests atómicos, documentación pública en Build Logs y monitoreo externo continuo.
-        </p>
+      <div class="editorial-card">
+        <div class="kicker">PROBLEM &amp; SOLUTION</div>
+        <p style="margin:0 0 8px;font-size:13.5px;line-height:1.55;color:var(--ink-soft);"><strong>Challenge:</strong> ${esc(project.problem)}</p>
+        <p style="margin:0;font-size:13.5px;line-height:1.55;color:var(--ink-soft);"><strong>Solution:</strong> ${esc(project.solution)}</p>
       </div>
-      <div style="display:flex;flex-direction:column;gap:10px;justify-content:center;">
-        <div class="metric-box">
-          <span>VPS Production Node</span>
-          <strong>Ubuntu 26.04 · 32 GB RAM · 500 GB SSD</strong>
+
+      <div class="editorial-card">
+        <div class="kicker">HIGHLIGHTS &amp; ENGINEERING</div>
+        <ul class="bullet-list">
+          ${project.features.map((f) => `<li>${esc(f)}</li>`).join('')}
+        </ul>
+      </div>
+
+      <div class="editorial-card">
+        <div class="kicker">ARCHITECTURE &amp; STACK</div>
+        <div class="meta-line">${esc(project.architecture.join('  →  '))}</div>
+        <div class="chip-row">
+          ${project.stack.map((s) => `<span class="chip">${esc(s)}</span>`).join('')}
         </div>
-        <div class="metric-box">
-          <span>Public Subdomains Active</span>
-          <strong>10 live endpoints · Universal SSL Free</strong>
-        </div>
-        <div class="hero-actions" style="margin-top:4px;">
-          <a class="btn btn-primary" href="https://github.com/Edimar-star" target="_blank" rel="noopener noreferrer">GitHub @Edimar-star ↗</a>
-          <a class="btn btn-ghost" href="https://docs.edmarod.com" target="_blank" rel="noopener noreferrer">Docs Hub</a>
-          <a class="btn btn-ghost" href="https://status.edmarod.com" target="_blank" rel="noopener noreferrer">Status Page</a>
-        </div>
+      </div>
+
+      <div class="btn-row">
+        <a class="btn btn-coral" href="${esc(project.liveUrl)}" target="_blank" rel="noopener noreferrer">Launch Live App ↗</a>
+        <a class="btn btn-ink" href="${esc(project.docsUrl)}" target="_blank" rel="noopener noreferrer">Read Build Log</a>
+        <a class="btn btn-paper" href="${esc(project.repoUrl)}" target="_blank" rel="noopener noreferrer">GitHub Repo</a>
       </div>
     </div>
   `

@@ -1,421 +1,380 @@
 import './styles/main.css'
-import { PROJECT_BY_SLUG, PROJECTS } from './data/projects'
-import { isWebGLAvailable, OrbitalScene, type ScreenAnchor } from './scene/OrbitalScene'
-import {
-  fetchEcosystemTelemetry,
-  statusColorHex,
-  type EcosystemTelemetry,
-} from './services/status'
-import {
-  getTelemetryFor,
-  renderArchitectureAndAbout,
-  renderCatalogCards,
-  renderInspectorContent,
-} from './ui/renderers'
+import { PROFILE } from './data/profile'
+import { PROJECT_BY_SLUG } from './data/projects'
+import { DrivingGame, isWebGLAvailable, type GameHudSnapshot } from './game/DrivingGame'
+import { WORLD_ZONES, type WorldZone } from './game/worldZones'
+import { fetchEcosystemTelemetry, type EcosystemTelemetry } from './services/status'
+import { renderDrawer, type DrawerView } from './ui/renderers'
 
-type ActiveView = '3d' | 'catalog' | 'architecture'
-type CatalogFilter = 'all' | 'data-ai' | 'vps' | 'edge'
-
-class PortfolioApp {
-  private view: ActiveView = '3d'
-  private selectedSlug: string | null = null
-  private hoveredSlug: string | null = null
-  private catalogFilter: CatalogFilter = 'all'
+class InteractiveWorldApp {
+  private game: DrivingGame | null = null
   private telemetry: EcosystemTelemetry | null = null
-  private reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-
-  private scene: OrbitalScene | null = null
-  private anchorEls = new Map<string, HTMLButtonElement>()
+  private activeZone: WorldZone | null = null
+  private openDrawerView: DrawerView | null = null
+  private welcomeVisible = true
+  private touchState = { throttle: 0, steer: 0, boost: false }
 
   constructor() {
-    this.mountShell()
-    this.parseInitialRoute()
-    this.initScene()
+    this.mountUI()
+    this.initGame()
     this.bindEvents()
-    this.syncUI()
+    this.handleInitialRoute()
     this.loadTelemetry()
     window.setInterval(() => this.loadTelemetry(), 60_000)
   }
 
-  private mountShell(): void {
+  private mountUI(): void {
     const app = document.getElementById('app')!
     app.innerHTML = `
-      <div id="canvas-host"></div>
-      <div id="anchors-layer"></div>
+      <div id="game-host"></div>
 
       <header class="hud-top">
-        <a href="/" class="hud-brand" data-nav-view="3d">
-          <div class="brand-mark">ER</div>
-          <div class="brand-text">
-            <strong>EDMAROD // SYSTEMS</strong>
-            <span>3D LIVE TELEMETRY ECOSYSTEM</span>
-          </div>
-        </a>
+        <button type="button" class="pill-card brand-pill" data-open-drawer="about">
+          <span class="brand-badge">ER</span>
+          <span class="brand-meta">
+            <strong>${PROFILE.shortName}</strong>
+            <span>SOFTWARE &amp; PLATFORM ENGINEER</span>
+          </span>
+        </button>
 
-        <nav class="hud-nav" role="tablist">
-          <button type="button" class="nav-pill active" data-nav-view="3d">01 / 3D Ecosystem</button>
-          <button type="button" class="nav-pill" data-nav-view="catalog">02 / Systems Index</button>
-          <button type="button" class="nav-pill" data-nav-view="architecture">03 / Architecture</button>
+        <nav class="pill-card nav-bar" aria-label="Fast Travel">
+          <button type="button" class="nav-btn" data-fast-travel="about">About Me</button>
+          <button type="button" class="nav-btn" data-fast-travel="experience">Experience</button>
+          <button type="button" class="nav-btn" data-fast-travel="skills">Skills &amp; Edu</button>
+          <button type="button" class="nav-btn" data-open-drawer="projects-all">Projects (6)</button>
         </nav>
 
-        <div class="hud-links">
-          <a href="https://status.edmarod.com" target="_blank" rel="noopener noreferrer" class="status-chip" id="overall-status-chip">
-            <span class="status-dot" id="overall-status-dot"></span>
-            <span id="overall-status-text">Connecting telemetry...</span>
+        <div class="pill-card top-right">
+          <a href="${PROFILE.statusUrl}" target="_blank" rel="noopener noreferrer" class="status-live" id="status-chip">
+            <span class="status-dot"></span>
+            <span id="status-text">Checking status...</span>
           </a>
-          <a href="https://docs.edmarod.com" target="_blank" rel="noopener noreferrer">Docs</a>
-          <a href="https://github.com/Edimar-star" target="_blank" rel="noopener noreferrer">GitHub</a>
+          <a class="top-link" href="${PROFILE.linkedin}" target="_blank" rel="noopener noreferrer">LinkedIn</a>
+          <a class="top-link" href="${PROFILE.github}" target="_blank" rel="noopener noreferrer">GitHub</a>
         </div>
       </header>
 
-      <section id="hero-overlay" class="hero-overlay">
-        <div class="eyebrow">SYSTEMS, DATA/ML &amp; PLATFORM ENGINEER</div>
-        <h1>Edilberto Rodriguez</h1>
-        <p>
-          6 sistemas reales en producción sobre <strong>Cloudflare Edge</strong> y un VPS endurecido con <strong>0 puertos públicos</strong>.
-          Arrastra la órbita o haz clic en cualquier nodo 3D para inspeccionar su arquitectura y telemetría en vivo.
-        </p>
-        <div class="hero-actions">
-          <button type="button" class="btn btn-primary" data-focus-slug="wegotyou">Explorar WeGotYou →</button>
-          <button type="button" class="btn btn-ghost" data-nav-view="catalog">Ver Catálogo (6)</button>
-          <button type="button" class="btn btn-ghost" data-nav-view="architecture">Arquitectura</button>
-        </div>
-      </section>
-
-      <aside id="inspector" class="inspector" aria-live="polite"></aside>
-
-      <section id="view-catalog" class="overlay-view">
-        <div class="overlay-inner">
-          <div class="view-header">
-            <div>
-              <div class="eyebrow">PRODUCTION SYSTEMS INDEX · LIVE TELEMETRY</div>
-              <h2>Ecosistema edmarod.com</h2>
-            </div>
-            <div class="filter-row" id="catalog-filters">
-              <button type="button" class="nav-pill active" data-cat="all">All (6)</button>
-              <button type="button" class="nav-pill" data-cat="data-ai">Data &amp; AI</button>
-              <button type="button" class="nav-pill" data-cat="vps">VPS Realtime</button>
-              <button type="button" class="nav-pill" data-cat="edge">Cloudflare Edge</button>
-            </div>
+      <div id="welcome-overlay" class="welcome-overlay">
+        <div class="welcome-card">
+          <div class="kicker">${PROFILE.location} · Interactive 3D Portfolio</div>
+          <h1>Hi, I'm ${PROFILE.shortName}.</h1>
+          <p>
+            <strong>${PROFILE.headline}</strong>. Drive the rally buggy around the sunlit circuit to explore my career at
+            <strong>Energía Solar</strong> &amp; <strong>Colurs</strong>, smash bowling pins, jump ramps, and test all <strong>6 live production systems</strong> — or use the top bar to jump anywhere in 1 click.
+          </p>
+          <div class="key-hints">
+            <span><kbd class="keycap">W A S D</kbd> / <kbd class="keycap">Arrows</kbd> Drive</span>
+            <span><kbd class="keycap">Space</kbd> / <kbd class="keycap">Shift</kbd> Turbo</span>
+            <span><kbd class="keycap">Enter</kbd> Open Zone</span>
+            <span><kbd class="keycap">R</kbd> Reset Car</span>
           </div>
-          <div id="catalog-grid" class="catalog-grid"></div>
+          <div class="btn-row">
+            <button type="button" class="btn btn-coral" id="btn-start-driving">Start Driving →</button>
+            <button type="button" class="btn btn-ink" data-open-drawer="experience">View Experience &amp; CV</button>
+            <button type="button" class="btn btn-paper" data-open-drawer="projects-all">6 Live Projects</button>
+          </div>
         </div>
-      </section>
+      </div>
 
-      <section id="view-architecture" class="overlay-view">
-        <div class="overlay-inner" id="architecture-inner"></div>
-      </section>
+      <div id="zone-prompt" class="zone-prompt" role="status">
+        <div>
+          <strong id="zone-prompt-title">ABOUT ME</strong>
+          <span id="zone-prompt-sub" style="display:block;">Press Enter to inspect</span>
+        </div>
+        <button type="button" class="btn btn-coral" id="btn-open-zone" style="padding:7px 14px;border-radius:999px;">
+          Open [Enter]
+        </button>
+      </div>
 
-      <footer class="hud-dock">
-        <div class="dock-systems" id="dock-systems">
-          ${PROJECTS.map(
-            (p) => `
-            <button type="button" class="dock-btn" data-focus-slug="${p.slug}" style="--btn-accent:${p.accentHex};">
-              <span class="dock-dot" style="background:${p.accentHex};"></span>
-              <span>${p.index}</span>
-              <span>${p.shortName}</span>
-            </button>`,
-          ).join('')}
+      <aside class="pill-card hud-telemetry">
+        <div class="speed-row">
+          <div>
+            <span id="hud-speed" class="speed-num">0</span>
+            <span class="speed-unit">KM/H</span>
+          </div>
+          <div class="game-stats">
+            <span id="hud-stars" title="Collectible Stars">★ 0/8</span>
+            <span id="hud-props" title="Cones, Crates &amp; Pins Smashed">🎯 0/24</span>
+          </div>
         </div>
-        <div class="dock-controls">
-          <span class="hint-text">Drag to orbit · Scroll to zoom · Keys 1-6 / Esc</span>
-          <button type="button" id="btn-reset-orbit">Reset Orbit</button>
-          <button type="button" id="btn-motion">${this.reducedMotion ? 'Motion: Calm' : 'Motion: Live'}</button>
+        <div class="boost-track"><div id="hud-boost" class="boost-fill"></div></div>
+        <div class="hud-foot">
+          <span>WASD · SHIFT Turbo · R Reset</span>
+          <button type="button" class="mini-btn" id="btn-reset-world">Reset World</button>
         </div>
-      </footer>
+      </aside>
+
+      <aside class="pill-card minimap-card" aria-label="Interactive Island Minimap">
+        <div class="minimap-title">
+          <span>ISLAND MAP</span>
+          <span>CLICK PIN</span>
+        </div>
+        <div class="minimap-box" id="minimap-box">
+          <div class="minimap-track"></div>
+          ${WORLD_ZONES.map((z) => {
+            const leftPct = 50 + (z.x / 72) * 100
+            const topPct = 50 + (z.z / 68) * 100
+            return `<button type="button" class="map-pin" data-fast-travel="${z.id}" title="${z.label} — ${z.subtitle}" style="left:${leftPct.toFixed(1)}%;top:${topPct.toFixed(1)}%;background:${z.accent};"></button>`
+          }).join('')}
+          <div id="minimap-car" class="map-car" style="left:50%;top:58%;"></div>
+        </div>
+      </aside>
+
+      <div class="touch-controls">
+        <div class="touch-pad">
+          <div></div>
+          <button type="button" class="touch-btn" data-touch="up">▲</button>
+          <div></div>
+          <button type="button" class="touch-btn" data-touch="left">◀</button>
+          <button type="button" class="touch-btn" data-touch="down">▼</button>
+          <button type="button" class="touch-btn" data-touch="right">▶</button>
+        </div>
+        <button type="button" class="touch-btn boost" data-touch="boost">TURBO</button>
+      </div>
+
+      <div id="drawer-backdrop" class="drawer-backdrop" aria-hidden="true">
+        <div id="drawer" class="drawer" role="dialog" aria-modal="true"></div>
+      </div>
+
+      <div id="toast" class="toast" style="display:none;"></div>
     `
-
-    // Create 3D projected anchor tags once and update via transforms at 60fps
-    const anchorsLayer = document.getElementById('anchors-layer')!
-    for (const project of PROJECTS) {
-      const btn = document.createElement('button')
-      btn.type = 'button'
-      btn.className = 'node-tag'
-      btn.style.setProperty('--node-accent', project.accentHex)
-      btn.dataset.slug = project.slug
-      btn.innerHTML = `
-        <span class="node-tag-dot"></span>
-        <span class="node-tag-idx">${project.index}</span>
-        <span>${project.shortName.toUpperCase()}</span>
-        <span class="node-tag-ms" data-ms-for="${project.slug}">LIVE</span>
-      `
-      btn.addEventListener('mouseenter', () => {
-        this.hoveredSlug = project.slug
-        this.scene?.setHoveredFromUI(project.slug)
-        this.syncAnchorHighlight()
-      })
-      btn.addEventListener('mouseleave', () => {
-        this.hoveredSlug = null
-        this.scene?.setHoveredFromUI(null)
-        this.syncAnchorHighlight()
-      })
-      btn.addEventListener('click', () => this.selectProject(project.slug))
-      anchorsLayer.appendChild(btn)
-      this.anchorEls.set(project.slug, btn)
-    }
-
-    document.getElementById('architecture-inner')!.innerHTML = renderArchitectureAndAbout()
   }
 
-  private initScene(): void {
-    const host = document.getElementById('canvas-host')!
+  private initGame(): void {
+    const host = document.getElementById('game-host')!
     if (!isWebGLAvailable()) {
-      host.className = 'webgl-fallback'
-      this.view = 'catalog'
+      this.welcomeVisible = false
+      document.getElementById('welcome-overlay')!.classList.add('hidden')
+      this.openDrawer({ kind: 'about' })
       return
     }
-    this.scene = new OrbitalScene(
-      host,
-      PROJECTS,
-      {
-        onHoverChange: (slug) => {
-          this.hoveredSlug = slug
-          this.syncAnchorHighlight()
-        },
-        onSelectProject: (slug) => {
-          if (slug) this.selectProject(slug)
-        },
-        onAnchorsUpdate: (anchors) => this.positionAnchors(anchors),
+
+    this.game = new DrivingGame(host, {
+      onHudUpdate: (snap) => this.updateHud(snap),
+      onZoneEnter: (zone) => this.handleZoneChange(zone),
+      onStarCollect: (count, total) => {
+        this.showToast(
+          count === total
+            ? `🏆 All ${total} Golden Stars collected!`
+            : `★ Star ${count}/${total} collected!`,
+        )
       },
-      this.reducedMotion,
-    )
+    })
   }
 
-  private parseInitialRoute(): void {
+  private handleInitialRoute(): void {
     const path = window.location.pathname.replace(/\/+$/, '') || '/'
-    if (path === '/systems') {
-      this.view = 'catalog'
-    } else if (path === '/architecture' || path === '/about') {
-      this.view = 'architecture'
+    if (path === '/experience') {
+      this.dismissWelcome()
+      this.fastTravel('experience')
+    } else if (path === '/skills') {
+      this.dismissWelcome()
+      this.fastTravel('skills')
+    } else if (path === '/systems' || path === '/projects') {
+      this.dismissWelcome()
+      this.openDrawer({ kind: 'projects-all' })
     } else if (path.startsWith('/projects/')) {
       const slug = path.replace('/projects/', '')
       if (PROJECT_BY_SLUG[slug]) {
-        this.view = '3d'
-        this.selectedSlug = slug
+        this.dismissWelcome()
+        this.fastTravel(slug)
       }
     }
   }
 
-  private pushPath(path: string): void {
-    if (window.location.pathname !== path) {
-      window.history.pushState({}, '', path)
-    }
+  private dismissWelcome(): void {
+    if (!this.welcomeVisible) return
+    this.welcomeVisible = false
+    document.getElementById('welcome-overlay')!.classList.add('hidden')
   }
 
-  private setView(next: ActiveView, updateHistory = true): void {
-    this.view = next
-    if (next !== '3d') {
-      this.selectedSlug = null
-      this.scene?.focusProject(null)
-    }
-    if (updateHistory) {
-      this.pushPath(next === '3d' ? '/' : next === 'catalog' ? '/systems' : '/architecture')
-    }
-    this.syncUI()
+  private showToast(msg: string): void {
+    const el = document.getElementById('toast')!
+    el.textContent = msg
+    el.style.display = 'block'
+    window.clearTimeout(Number(el.dataset.tid || 0))
+    const tid = window.setTimeout(() => {
+      el.style.display = 'none'
+    }, 2800)
+    el.dataset.tid = String(tid)
   }
 
-  private selectProject(slug: string | null, updateHistory = true): void {
-    this.view = '3d'
-    this.selectedSlug = slug && PROJECT_BY_SLUG[slug] ? slug : null
-    this.scene?.focusProject(this.selectedSlug)
-    if (updateHistory) {
-      this.pushPath(this.selectedSlug ? `/projects/${this.selectedSlug}` : '/')
-    }
-    this.syncUI()
+  private updateHud(snap: GameHudSnapshot): void {
+    document.getElementById('hud-speed')!.textContent = String(snap.speedKmh)
+    document.getElementById('hud-boost')!.style.width = `${snap.boostPct}%`
+    document.getElementById('hud-stars')!.textContent = `★ ${snap.starsCollected}/${snap.starsTotal}`
+    document.getElementById('hud-props')!.textContent = `🎯 ${snap.propsKnocked}/${snap.propsTotal}`
+
+    const carPin = document.getElementById('minimap-car')!
+    const leftPct = Math.max(4, Math.min(96, 50 + (snap.x / 72) * 100))
+    const topPct = Math.max(4, Math.min(96, 50 + (snap.z / 68) * 100))
+    const deg = 180 - (snap.heading * 180) / Math.PI
+    carPin.style.left = `${leftPct.toFixed(1)}%`
+    carPin.style.top = `${topPct.toFixed(1)}%`
+    carPin.style.transform = `translate(-50%, -50%) rotate(${deg.toFixed(0)}deg)`
   }
 
-  private stepProject(delta: number): void {
-    const idx = this.selectedSlug
-      ? PROJECTS.findIndex((p) => p.slug === this.selectedSlug)
-      : -1
-    const nextIdx = idx < 0 ? 0 : (idx + delta + PROJECTS.length) % PROJECTS.length
-    this.selectProject(PROJECTS[nextIdx].slug)
-  }
-
-  private positionAnchors(anchors: ScreenAnchor[]): void {
-    const showAnchors = this.view === '3d'
-    for (const a of anchors) {
-      const el = this.anchorEls.get(a.slug)
-      if (!el) continue
-      if (!showAnchors || !a.visible) {
-        el.style.display = 'none'
-        continue
-      }
-      el.style.display = 'inline-flex'
-      el.style.left = `${a.x.toFixed(1)}px`
-      el.style.top = `${a.y.toFixed(1)}px`
-      el.style.zIndex = String(Math.max(1, Math.round(100 - a.distance)))
-    }
-  }
-
-  private syncAnchorHighlight(): void {
-    for (const [slug, el] of this.anchorEls.entries()) {
-      const active = slug === this.selectedSlug || slug === this.hoveredSlug
-      const dimmed = Boolean(this.selectedSlug && slug !== this.selectedSlug)
-      el.classList.toggle('active', active)
-      el.classList.toggle('dimmed', dimmed)
-    }
-  }
-
-  private syncUI(): void {
-    document.querySelectorAll<HTMLElement>('[data-nav-view]').forEach((el) => {
-      if (el.classList.contains('nav-pill')) {
-        el.classList.toggle('active', el.dataset.navView === this.view)
-      }
-    })
-
-    const hero = document.getElementById('hero-overlay')!
-    hero.classList.toggle('hidden-soft', this.view !== '3d' || Boolean(this.selectedSlug))
-
-    const catalogOverlay = document.getElementById('view-catalog')!
-    catalogOverlay.classList.toggle('visible', this.view === 'catalog')
-
-    const archOverlay = document.getElementById('view-architecture')!
-    archOverlay.classList.toggle('visible', this.view === 'architecture')
-
-    // Dock active state
-    document.querySelectorAll<HTMLButtonElement>('.dock-btn').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.focusSlug === this.selectedSlug)
-    })
-
-    // Inspector drawer
-    const inspector = document.getElementById('inspector')!
-    if (this.view === '3d' && this.selectedSlug && PROJECT_BY_SLUG[this.selectedSlug]) {
-      inspector.innerHTML = renderInspectorContent(
-        PROJECT_BY_SLUG[this.selectedSlug],
-        this.telemetry,
-      )
-      inspector.classList.add('open')
+  private handleZoneChange(zone: WorldZone | null): void {
+    this.activeZone = zone
+    const prompt = document.getElementById('zone-prompt')!
+    if (zone && !this.openDrawerView) {
+      document.getElementById('zone-prompt-title')!.textContent = zone.label
+      document.getElementById('zone-prompt-sub')!.textContent = zone.subtitle
+      prompt.classList.add('visible')
     } else {
-      inspector.classList.remove('open')
+      prompt.classList.remove('visible')
     }
+  }
 
-    // Catalog cards
-    const grid = document.getElementById('catalog-grid')!
-    grid.innerHTML = renderCatalogCards(PROJECTS, this.catalogFilter, this.telemetry)
+  private zoneToDrawer(zone: WorldZone): DrawerView {
+    if (zone.kind === 'project' && zone.projectSlug) {
+      return { kind: 'project', slug: zone.projectSlug }
+    }
+    if (zone.kind === 'experience') return { kind: 'experience' }
+    if (zone.kind === 'skills') return { kind: 'skills' }
+    return { kind: 'about' }
+  }
 
-    this.syncAnchorHighlight()
+  private openDrawer(view: DrawerView): void {
+    this.dismissWelcome()
+    this.openDrawerView = view
+    this.game?.setPaused(true)
+    document.getElementById('zone-prompt')!.classList.remove('visible')
+
+    const drawer = document.getElementById('drawer')!
+    drawer.innerHTML = renderDrawer(view, this.telemetry)
+    const backdrop = document.getElementById('drawer-backdrop')!
+    backdrop.classList.add('open')
+    backdrop.setAttribute('aria-hidden', 'false')
+  }
+
+  private closeDrawer(): void {
+    this.openDrawerView = null
+    this.game?.setPaused(false)
+    const backdrop = document.getElementById('drawer-backdrop')!
+    backdrop.classList.remove('open')
+    backdrop.setAttribute('aria-hidden', 'true')
+    if (this.activeZone) {
+      this.handleZoneChange(this.activeZone)
+    }
+  }
+
+  private fastTravel(zoneId: string): void {
+    this.dismissWelcome()
+    this.game?.teleportToZone(zoneId)
+    const zone = WORLD_ZONES.find((z) => z.id === zoneId)
+    if (zone) {
+      this.openDrawer(this.zoneToDrawer(zone))
+    }
   }
 
   private async loadTelemetry(): Promise<void> {
     const data = await fetchEcosystemTelemetry()
+    const statusText = document.getElementById('status-text')!
     if (!data) {
-      document.getElementById('overall-status-text')!.textContent = 'Edge Systems Live'
+      statusText.textContent = 'Systems Live'
       return
     }
     this.telemetry = data
-    this.scene?.applyTelemetry(data)
+    this.game?.applyTelemetry(data)
+    const active = Object.values(data.services).filter((s) => s.status === 'operational').length
+    statusText.textContent = `${active} Systems Operational`
 
-    const isOp = data.overall === 'operational'
-    const overallColor = isOp ? '#22c55e' : '#f59e0b'
-    const dot = document.getElementById('overall-status-dot')!
-    dot.style.background = overallColor
-    dot.style.boxShadow = `0 0 8px ${overallColor}`
-    const chip = document.getElementById('overall-status-chip')!
-    chip.style.color = overallColor
-    document.getElementById('overall-status-text')!.textContent = isOp
-      ? 'All Active Systems Operational'
-      : 'Partial Degradation'
-
-    for (const p of PROJECTS) {
-      const svc = getTelemetryFor(p, data)
-      const el = this.anchorEls.get(p.slug)
-      if (!el) continue
-      const status = svc?.status ?? 'operational'
-      const c = statusColorHex(status)
-      const dotEl = el.querySelector<HTMLElement>('.node-tag-dot')
-      if (dotEl) {
-        dotEl.style.background = c
-        dotEl.style.boxShadow = `0 0 8px ${c}`
-      }
-      const msEl = el.querySelector<HTMLElement>(`[data-ms-for="${p.slug}"]`)
-      if (msEl) {
-        msEl.textContent = svc?.latencyMs != null ? `${svc.latencyMs}ms` : 'LIVE'
-      }
+    if (this.openDrawerView) {
+      document.getElementById('drawer')!.innerHTML = renderDrawer(this.openDrawerView, this.telemetry)
     }
-
-    this.syncUI()
   }
 
   private bindEvents(): void {
+    document.getElementById('btn-start-driving')!.addEventListener('click', () => {
+      this.dismissWelcome()
+    })
+
+    document.getElementById('btn-open-zone')!.addEventListener('click', () => {
+      if (this.activeZone) this.openDrawer(this.zoneToDrawer(this.activeZone))
+    })
+
+    document.getElementById('btn-reset-world')!.addEventListener('click', () => {
+      this.game?.resetWorld()
+      this.showToast('Circuit, bowling pins & stars reset!')
+    })
+
     document.addEventListener('click', (e) => {
-      const target = e.target as HTMLElement | null
-      if (!target) return
+      const el = e.target as HTMLElement | null
+      if (!el) return
 
-      const navBtn = target.closest<HTMLElement>('[data-nav-view]')
-      if (navBtn) {
-        e.preventDefault()
-        this.setView(navBtn.dataset.navView as ActiveView)
+      if (el.id === 'drawer-backdrop' || el.closest('[data-close-drawer]')) {
+        this.closeDrawer()
         return
       }
 
-      const focusBtn = target.closest<HTMLElement>('[data-focus-slug]')
-      if (focusBtn?.dataset.focusSlug) {
-        const slug = focusBtn.dataset.focusSlug
-        this.selectProject(this.selectedSlug === slug ? null : slug)
+      const ft = el.closest<HTMLElement>('[data-fast-travel]')
+      if (ft?.dataset.fastTravel) {
+        this.fastTravel(ft.dataset.fastTravel)
         return
       }
 
-      const inspect3d = target.closest<HTMLElement>('[data-inspect-3d]')
-      if (inspect3d?.dataset.inspect3d) {
-        this.selectProject(inspect3d.dataset.inspect3d)
+      const tpProj = el.closest<HTMLElement>('[data-teleport-project]')
+      if (tpProj?.dataset.teleportProject) {
+        this.fastTravel(tpProj.dataset.teleportProject)
         return
       }
 
-      const catBtn = target.closest<HTMLElement>('[data-cat]')
-      if (catBtn?.dataset.cat) {
-        this.catalogFilter = catBtn.dataset.cat as CatalogFilter
-        document.querySelectorAll('#catalog-filters .nav-pill').forEach((b) => {
-          b.classList.toggle('active', (b as HTMLElement).dataset.cat === this.catalogFilter)
-        })
-        this.syncUI()
-        return
+      const openDr = el.closest<HTMLElement>('[data-open-drawer]')
+      if (openDr?.dataset.openDrawer) {
+        const key = openDr.dataset.openDrawer
+        if (key === 'about' || key === 'experience' || key === 'skills' || key === 'projects-all') {
+          this.openDrawer({ kind: key })
+        }
       }
-
-      const actionEl = target.closest<HTMLElement>('[data-action]')
-      if (actionEl?.dataset.action === 'close-inspector') {
-        this.selectProject(null)
-      } else if (actionEl?.dataset.action === 'prev-project') {
-        this.stepProject(-1)
-      } else if (actionEl?.dataset.action === 'next-project') {
-        this.stepProject(1)
-      }
-    })
-
-    document.getElementById('btn-reset-orbit')!.addEventListener('click', () => {
-      this.selectProject(null)
-    })
-
-    document.getElementById('btn-motion')!.addEventListener('click', (e) => {
-      this.reducedMotion = !this.reducedMotion
-      this.scene?.setReducedMotion(this.reducedMotion)
-      ;(e.currentTarget as HTMLButtonElement).textContent = this.reducedMotion
-        ? 'Motion: Calm'
-        : 'Motion: Live'
     })
 
     window.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') {
-        if (this.selectedSlug) this.selectProject(null)
-        else if (this.view !== '3d') this.setView('3d')
-      } else if (e.key === 'ArrowRight' && this.view === '3d') {
-        this.stepProject(1)
-      } else if (e.key === 'ArrowLeft' && this.view === '3d') {
-        this.stepProject(-1)
-      } else if (/^[1-6]$/.test(e.key) && this.view === '3d') {
-        const p = PROJECTS[Number(e.key) - 1]
-        if (p) this.selectProject(p.slug)
+      if (
+        this.welcomeVisible &&
+        ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)
+      ) {
+        this.dismissWelcome()
+      }
+      if (e.code === 'Escape' && this.openDrawerView) {
+        this.closeDrawer()
+      } else if (e.code === 'Enter' && !this.openDrawerView && this.activeZone && !this.welcomeVisible) {
+        this.openDrawer(this.zoneToDrawer(this.activeZone))
       }
     })
 
-    window.addEventListener('popstate', () => {
-      this.selectedSlug = null
-      this.view = '3d'
-      this.parseInitialRoute()
-      this.scene?.focusProject(this.selectedSlug)
-      this.syncUI()
+    // Mobile touch steering + throttle + boost
+    const syncTouch = () => {
+      this.game?.setVirtualInput(
+        this.touchState.throttle,
+        this.touchState.steer,
+        this.touchState.boost,
+      )
+    }
+    document.querySelectorAll<HTMLButtonElement>('[data-touch]').forEach((btn) => {
+      const kind = btn.dataset.touch
+      const down = (ev: Event) => {
+        ev.preventDefault()
+        this.dismissWelcome()
+        if (kind === 'up') this.touchState.throttle = 1
+        if (kind === 'down') this.touchState.throttle = -1
+        if (kind === 'left') this.touchState.steer = 1
+        if (kind === 'right') this.touchState.steer = -1
+        if (kind === 'boost') this.touchState.boost = true
+        syncTouch()
+      }
+      const up = () => {
+        if (kind === 'up' || kind === 'down') this.touchState.throttle = 0
+        if (kind === 'left' || kind === 'right') this.touchState.steer = 0
+        if (kind === 'boost') this.touchState.boost = false
+        syncTouch()
+      }
+      btn.addEventListener('pointerdown', down)
+      btn.addEventListener('pointerup', up)
+      btn.addEventListener('pointerleave', up)
+      btn.addEventListener('pointercancel', up)
     })
   }
 }
 
-new PortfolioApp()
+new InteractiveWorldApp()
