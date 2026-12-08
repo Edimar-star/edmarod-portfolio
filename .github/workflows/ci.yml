@@ -1,4 +1,4 @@
-name: CI — Build Astro Portfolio
+name: CI — Build Three.js Portfolio
 
 on:
   pull_request:
@@ -14,6 +14,8 @@ jobs:
         with:
           node-version: 22
       - name: Install dependencies
-        run: npm install
-      - name: Build static site
-        run: npm run build
+        run: npm install --no-audit --no-fund
+      - name: Typecheck & build Three.js static bundle
+        run: |
+          npm run build
+          test -f dist/index.html
