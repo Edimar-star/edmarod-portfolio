@@ -1,22 +1,29 @@
 import './styles/main.css'
 import { PROFILE } from './data/profile'
 import { PROJECT_BY_SLUG } from './data/projects'
-import { DrivingGame, isWebGLAvailable, type GameHudSnapshot } from './game/DrivingGame'
-import { WORLD_ZONES, type WorldZone } from './game/worldZones'
+import {
+  isWebGLAvailable,
+  SolarFoundryScene,
+  type GridProgress,
+  type StationAnchor,
+} from './foundry/SolarFoundryScene'
+import { FOUNDRY_STATIONS, STATION_BY_ID, type FoundryStation } from './foundry/stations'
 import { fetchEcosystemTelemetry, type EcosystemTelemetry } from './services/status'
 import { renderDrawer, type DrawerView } from './ui/renderers'
 
-class InteractiveWorldApp {
-  private game: DrivingGame | null = null
+class SolarFoundryApp {
+  private scene: SolarFoundryScene | null = null
   private telemetry: EcosystemTelemetry | null = null
-  private activeZone: WorldZone | null = null
+  private pinEls = new Map<string, HTMLButtonElement>()
   private openDrawerView: DrawerView | null = null
+  private proximityStation: FoundryStation | null = null
+  private hoveredId: string | null = null
   private welcomeVisible = true
-  private touchState = { throttle: 0, steer: 0, boost: false }
+  private overdriveCelebrated = false
 
   constructor() {
     this.mountUI()
-    this.initGame()
+    this.initScene()
     this.bindEvents()
     this.handleInitialRoute()
     this.loadTelemetry()
@@ -26,28 +33,29 @@ class InteractiveWorldApp {
   private mountUI(): void {
     const app = document.getElementById('app')!
     app.innerHTML = `
-      <div id="game-host"></div>
+      <div id="foundry-host"></div>
+      <div id="pins-layer"></div>
 
       <header class="hud-top">
-        <button type="button" class="pill-card brand-pill" data-open-drawer="about">
+        <button type="button" class="pill-card brand-pill" data-select-station="about">
           <span class="brand-badge">ER</span>
           <span class="brand-meta">
             <strong>${PROFILE.shortName}</strong>
-            <span>SOFTWARE &amp; PLATFORM ENGINEER</span>
+            <span>THE SOLAR FOUNDRY · SYSTEMS PORTFOLIO</span>
           </span>
         </button>
 
-        <nav class="pill-card nav-bar" aria-label="Fast Travel">
-          <button type="button" class="nav-btn" data-fast-travel="about">About Me</button>
-          <button type="button" class="nav-btn" data-fast-travel="experience">Experience</button>
-          <button type="button" class="nav-btn" data-fast-travel="skills">Skills &amp; Edu</button>
-          <button type="button" class="nav-btn" data-open-drawer="projects-all">Projects (6)</button>
+        <nav class="pill-card nav-bar" aria-label="Stations">
+          <button type="button" class="nav-btn" data-select-station="about">About Me</button>
+          <button type="button" class="nav-btn" data-select-station="experience">Experience</button>
+          <button type="button" class="nav-btn" data-select-station="skills">Skills &amp; Edu</button>
+          <button type="button" class="nav-btn" data-open-drawer="projects-all">Live Systems (6)</button>
         </nav>
 
         <div class="pill-card top-right">
-          <a href="${PROFILE.statusUrl}" target="_blank" rel="noopener noreferrer" class="status-live" id="status-chip">
+          <a href="${PROFILE.statusUrl}" target="_blank" rel="noopener noreferrer" class="status-live">
             <span class="status-dot"></span>
-            <span id="status-text">Checking status...</span>
+            <span id="status-text">Checking telemetry...</span>
           </a>
           <a class="top-link" href="${PROFILE.linkedin}" target="_blank" rel="noopener noreferrer">LinkedIn</a>
           <a class="top-link" href="${PROFILE.github}" target="_blank" rel="noopener noreferrer">GitHub</a>
@@ -56,21 +64,16 @@ class InteractiveWorldApp {
 
       <div id="welcome-overlay" class="welcome-overlay">
         <div class="welcome-card">
-          <div class="kicker">${PROFILE.location} · Interactive 3D Portfolio</div>
-          <h1>Hi, I'm ${PROFILE.shortName}.</h1>
+          <div class="kicker">THE SOLAR FOUNDRY · ${PROFILE.location}</div>
+          <h1>${PROFILE.shortName}</h1>
           <p>
-            <strong>${PROFILE.headline}</strong>. Drive the rally buggy around the sunlit circuit to explore my career at
-            <strong>Energía Solar</strong> &amp; <strong>Colurs</strong>, smash bowling pins, jump ramps, and test all <strong>6 live production systems</strong> — or use the top bar to jump anywhere in 1 click.
+            <strong>${PROFILE.headline}</strong>. Inspired by my industrial ERP work at
+            <strong>Energía Solar</strong>, fintech integrations at <strong>Colurs</strong>, and cloud data platforms:
+            click any architectural station (or pilot the solar drone with <strong>WASD</strong>) to dispatch golden solar billets, energize the foundry grid, and explore my real experience &amp; 6 live production systems.
           </p>
-          <div class="key-hints">
-            <span><kbd class="keycap">W A S D</kbd> / <kbd class="keycap">Arrows</kbd> Drive</span>
-            <span><kbd class="keycap">Space</kbd> / <kbd class="keycap">Shift</kbd> Turbo</span>
-            <span><kbd class="keycap">Enter</kbd> Open Zone</span>
-            <span><kbd class="keycap">R</kbd> Reset Car</span>
-          </div>
           <div class="btn-row">
-            <button type="button" class="btn btn-coral" id="btn-start-driving">Start Driving →</button>
-            <button type="button" class="btn btn-ink" data-open-drawer="experience">View Experience &amp; CV</button>
+            <button type="button" class="btn btn-coral" id="btn-enter-foundry">Enter the Foundry ⚡</button>
+            <button type="button" class="btn btn-ink" data-select-station="experience">Career &amp; CV</button>
             <button type="button" class="btn btn-paper" data-open-drawer="projects-all">6 Live Projects</button>
           </div>
         </div>
@@ -78,59 +81,33 @@ class InteractiveWorldApp {
 
       <div id="zone-prompt" class="zone-prompt" role="status">
         <div>
-          <strong id="zone-prompt-title">ABOUT ME</strong>
-          <span id="zone-prompt-sub" style="display:block;">Press Enter to inspect</span>
+          <strong id="zone-prompt-title">SOLAR CORE</strong>
+          <span id="zone-prompt-sub">Press Enter to inspect station</span>
         </div>
-        <button type="button" class="btn btn-coral" id="btn-open-zone" style="padding:7px 14px;border-radius:999px;">
-          Open [Enter]
+        <button type="button" class="btn btn-coral" id="btn-open-proximity" style="padding:6px 13px;border-radius:999px;">
+          Inspect [Enter]
         </button>
       </div>
 
-      <aside class="pill-card hud-telemetry">
-        <div class="speed-row">
-          <div>
-            <span id="hud-speed" class="speed-num">0</span>
-            <span class="speed-unit">KM/H</span>
-          </div>
-          <div class="game-stats">
-            <span id="hud-stars" title="Collectible Stars">★ 0/8</span>
-            <span id="hud-props" title="Cones, Crates &amp; Pins Smashed">🎯 0/24</span>
-          </div>
+      <aside class="pill-card grid-hud" aria-label="Solar Foundry Grid Output">
+        <div class="grid-top">
+          <span class="grid-kw"><span id="hud-kw">120</span> <small>/ 950 kW</small></span>
+          <span id="hud-stations" class="grid-stations">1 / 9 ONLINE</span>
         </div>
-        <div class="boost-track"><div id="hud-boost" class="boost-fill"></div></div>
-        <div class="hud-foot">
-          <span>WASD · SHIFT Turbo · R Reset</span>
-          <button type="button" class="mini-btn" id="btn-reset-world">Reset World</button>
+        <div class="grid-bar-track"><div id="hud-grid-fill" class="grid-bar-fill"></div></div>
+        <div class="grid-actions">
+          <button type="button" class="mini-btn accent" id="btn-energize-all">Energize Full Grid ⚡</button>
+          <button type="button" class="mini-btn" id="btn-overview">Reset View</button>
         </div>
       </aside>
 
-      <aside class="pill-card minimap-card" aria-label="Interactive Island Minimap">
-        <div class="minimap-title">
-          <span>ISLAND MAP</span>
-          <span>CLICK PIN</span>
-        </div>
-        <div class="minimap-box" id="minimap-box">
-          <div class="minimap-track"></div>
-          ${WORLD_ZONES.map((z) => {
-            const leftPct = 50 + (z.x / 72) * 100
-            const topPct = 50 + (z.z / 68) * 100
-            return `<button type="button" class="map-pin" data-fast-travel="${z.id}" title="${z.label} — ${z.subtitle}" style="left:${leftPct.toFixed(1)}%;top:${topPct.toFixed(1)}%;background:${z.accent};"></button>`
-          }).join('')}
-          <div id="minimap-car" class="map-car" style="left:50%;top:58%;"></div>
-        </div>
+      <aside class="pill-card controls-hud">
+        <span>Click station to energize</span>
+        <span>·</span>
+        <span>Drag to orbit</span>
+        <span>·</span>
+        <span>WASD pilot drone</span>
       </aside>
-
-      <div class="touch-controls">
-        <div class="touch-pad">
-          <div></div>
-          <button type="button" class="touch-btn" data-touch="up">▲</button>
-          <div></div>
-          <button type="button" class="touch-btn" data-touch="left">◀</button>
-          <button type="button" class="touch-btn" data-touch="down">▼</button>
-          <button type="button" class="touch-btn" data-touch="right">▶</button>
-        </div>
-        <button type="button" class="touch-btn boost" data-touch="boost">TURBO</button>
-      </div>
 
       <div id="drawer-backdrop" class="drawer-backdrop" aria-hidden="true">
         <div id="drawer" class="drawer" role="dialog" aria-modal="true"></div>
@@ -138,46 +115,56 @@ class InteractiveWorldApp {
 
       <div id="toast" class="toast" style="display:none;"></div>
     `
+
+    const pinsLayer = document.getElementById('pins-layer')!
+    for (const st of FOUNDRY_STATIONS) {
+      const btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = `station-pin${st.id === 'about' ? ' energized' : ''}`
+      btn.style.setProperty('--pin-accent', st.accent)
+      btn.innerHTML = `
+        <span class="pin-led"></span>
+        <span>${st.shortLabel.toUpperCase()}</span>
+        <span class="pin-meta" data-pin-meta="${st.id}">${st.kw} kW</span>
+      `
+      btn.addEventListener('click', () => this.selectStation(st))
+      pinsLayer.appendChild(btn)
+      this.pinEls.set(st.id, btn)
+    }
   }
 
-  private initGame(): void {
-    const host = document.getElementById('game-host')!
+  private initScene(): void {
+    const host = document.getElementById('foundry-host')!
     if (!isWebGLAvailable()) {
-      this.welcomeVisible = false
-      document.getElementById('welcome-overlay')!.classList.add('hidden')
+      this.dismissWelcome()
       this.openDrawer({ kind: 'about' })
       return
     }
 
-    this.game = new DrivingGame(host, {
-      onHudUpdate: (snap) => this.updateHud(snap),
-      onZoneEnter: (zone) => this.handleZoneChange(zone),
-      onStarCollect: (count, total) => {
-        this.showToast(
-          count === total
-            ? `🏆 All ${total} Golden Stars collected!`
-            : `★ Star ${count}/${total} collected!`,
-        )
+    this.scene = new SolarFoundryScene(host, {
+      onHoverChange: (id) => {
+        this.hoveredId = id
+        this.syncPinHighlights()
       },
+      onSelectStation: (st) => this.selectStation(st),
+      onProximityChange: (st) => this.handleProximity(st),
+      onGridProgress: (prog) => this.updateGridHud(prog),
+      onAnchorsUpdate: (anchors) => this.positionPins(anchors),
     })
   }
 
   private handleInitialRoute(): void {
     const path = window.location.pathname.replace(/\/+$/, '') || '/'
     if (path === '/experience') {
-      this.dismissWelcome()
-      this.fastTravel('experience')
+      this.selectStation(STATION_BY_ID.experience)
     } else if (path === '/skills') {
-      this.dismissWelcome()
-      this.fastTravel('skills')
-    } else if (path === '/systems' || path === '/projects') {
-      this.dismissWelcome()
+      this.selectStation(STATION_BY_ID.skills)
+    } else if (path === '/projects' || path === '/systems') {
       this.openDrawer({ kind: 'projects-all' })
     } else if (path.startsWith('/projects/')) {
       const slug = path.replace('/projects/', '')
-      if (PROJECT_BY_SLUG[slug]) {
-        this.dismissWelcome()
-        this.fastTravel(slug)
+      if (PROJECT_BY_SLUG[slug] && STATION_BY_ID[slug]) {
+        this.selectStation(STATION_BY_ID[slug])
       }
     }
   }
@@ -195,50 +182,75 @@ class InteractiveWorldApp {
     window.clearTimeout(Number(el.dataset.tid || 0))
     const tid = window.setTimeout(() => {
       el.style.display = 'none'
-    }, 2800)
+    }, 3000)
     el.dataset.tid = String(tid)
   }
 
-  private updateHud(snap: GameHudSnapshot): void {
-    document.getElementById('hud-speed')!.textContent = String(snap.speedKmh)
-    document.getElementById('hud-boost')!.style.width = `${snap.boostPct}%`
-    document.getElementById('hud-stars')!.textContent = `★ ${snap.starsCollected}/${snap.starsTotal}`
-    document.getElementById('hud-props')!.textContent = `🎯 ${snap.propsKnocked}/${snap.propsTotal}`
-
-    const carPin = document.getElementById('minimap-car')!
-    const leftPct = Math.max(4, Math.min(96, 50 + (snap.x / 72) * 100))
-    const topPct = Math.max(4, Math.min(96, 50 + (snap.z / 68) * 100))
-    const deg = 180 - (snap.heading * 180) / Math.PI
-    carPin.style.left = `${leftPct.toFixed(1)}%`
-    carPin.style.top = `${topPct.toFixed(1)}%`
-    carPin.style.transform = `translate(-50%, -50%) rotate(${deg.toFixed(0)}deg)`
+  private positionPins(anchors: StationAnchor[]): void {
+    const hideAll = Boolean(this.openDrawerView)
+    for (const a of anchors) {
+      const el = this.pinEls.get(a.id)
+      if (!el) continue
+      if (hideAll || !a.visible) {
+        el.style.display = 'none'
+        continue
+      }
+      el.style.display = 'inline-flex'
+      el.style.left = `${a.x.toFixed(1)}px`
+      el.style.top = `${a.y.toFixed(1)}px`
+      el.classList.toggle('energized', a.energized)
+    }
   }
 
-  private handleZoneChange(zone: WorldZone | null): void {
-    this.activeZone = zone
+  private syncPinHighlights(): void {
+    for (const [id, el] of this.pinEls.entries()) {
+      el.classList.toggle('active', id === this.hoveredId)
+    }
+  }
+
+  private updateGridHud(prog: GridProgress): void {
+    document.getElementById('hud-kw')!.textContent = String(prog.activeKw)
+    document.getElementById('hud-stations')!.textContent = `${prog.energizedCount} / ${prog.totalCount} ONLINE`
+    const pct = Math.round((prog.activeKw / prog.totalKw) * 100)
+    document.getElementById('hud-grid-fill')!.style.width = `${pct}%`
+
+    if (prog.overdrive && !this.overdriveCelebrated) {
+      this.overdriveCelebrated = true
+      this.showToast(`⚡ Full Solar Grid Online — ${prog.totalKw} kW across all 9 stations!`)
+    }
+  }
+
+  private handleProximity(st: FoundryStation | null): void {
+    this.proximityStation = st
     const prompt = document.getElementById('zone-prompt')!
-    if (zone && !this.openDrawerView) {
-      document.getElementById('zone-prompt-title')!.textContent = zone.label
-      document.getElementById('zone-prompt-sub')!.textContent = zone.subtitle
+    if (st && !this.openDrawerView && !this.welcomeVisible) {
+      document.getElementById('zone-prompt-title')!.textContent = st.label
+      document.getElementById('zone-prompt-sub')!.textContent = st.subtitle
       prompt.classList.add('visible')
     } else {
       prompt.classList.remove('visible')
     }
   }
 
-  private zoneToDrawer(zone: WorldZone): DrawerView {
-    if (zone.kind === 'project' && zone.projectSlug) {
-      return { kind: 'project', slug: zone.projectSlug }
+  private stationToDrawer(st: FoundryStation): DrawerView {
+    if (st.kind === 'project' && st.projectSlug) {
+      return { kind: 'project', slug: st.projectSlug }
     }
-    if (zone.kind === 'experience') return { kind: 'experience' }
-    if (zone.kind === 'skills') return { kind: 'skills' }
+    if (st.kind === 'experience') return { kind: 'experience' }
+    if (st.kind === 'skills') return { kind: 'skills' }
     return { kind: 'about' }
+  }
+
+  private selectStation(st: FoundryStation): void {
+    this.dismissWelcome()
+    this.scene?.focusStation(st.id)
+    this.openDrawer(this.stationToDrawer(st))
   }
 
   private openDrawer(view: DrawerView): void {
     this.dismissWelcome()
     this.openDrawerView = view
-    this.game?.setPaused(true)
+    this.scene?.setPaused(true)
     document.getElementById('zone-prompt')!.classList.remove('visible')
 
     const drawer = document.getElementById('drawer')!
@@ -250,35 +262,35 @@ class InteractiveWorldApp {
 
   private closeDrawer(): void {
     this.openDrawerView = null
-    this.game?.setPaused(false)
+    this.scene?.setPaused(false)
+    this.scene?.focusStation(null)
     const backdrop = document.getElementById('drawer-backdrop')!
     backdrop.classList.remove('open')
     backdrop.setAttribute('aria-hidden', 'true')
-    if (this.activeZone) {
-      this.handleZoneChange(this.activeZone)
-    }
-  }
-
-  private fastTravel(zoneId: string): void {
-    this.dismissWelcome()
-    this.game?.teleportToZone(zoneId)
-    const zone = WORLD_ZONES.find((z) => z.id === zoneId)
-    if (zone) {
-      this.openDrawer(this.zoneToDrawer(zone))
-    }
   }
 
   private async loadTelemetry(): Promise<void> {
     const data = await fetchEcosystemTelemetry()
     const statusText = document.getElementById('status-text')!
     if (!data) {
-      statusText.textContent = 'Systems Live'
+      statusText.textContent = 'Edge Systems Live'
       return
     }
     this.telemetry = data
-    this.game?.applyTelemetry(data)
+    this.scene?.applyTelemetry(data)
+
     const active = Object.values(data.services).filter((s) => s.status === 'operational').length
     statusText.textContent = `${active} Systems Operational`
+
+    for (const st of FOUNDRY_STATIONS) {
+      if (!st.projectSlug) continue
+      const key = st.projectSlug === 'engineering-platform' ? 'platform' : st.projectSlug
+      const svc = data.services[key]
+      const metaEl = document.querySelector<HTMLElement>(`[data-pin-meta="${st.id}"]`)
+      if (metaEl && svc?.latencyMs != null) {
+        metaEl.textContent = `${svc.latencyMs}ms · ${st.kw}kW`
+      }
+    }
 
     if (this.openDrawerView) {
       document.getElementById('drawer')!.innerHTML = renderDrawer(this.openDrawerView, this.telemetry)
@@ -286,17 +298,22 @@ class InteractiveWorldApp {
   }
 
   private bindEvents(): void {
-    document.getElementById('btn-start-driving')!.addEventListener('click', () => {
+    document.getElementById('btn-enter-foundry')!.addEventListener('click', () => {
       this.dismissWelcome()
     })
 
-    document.getElementById('btn-open-zone')!.addEventListener('click', () => {
-      if (this.activeZone) this.openDrawer(this.zoneToDrawer(this.activeZone))
+    document.getElementById('btn-energize-all')!.addEventListener('click', () => {
+      this.dismissWelcome()
+      this.scene?.energizeAll()
+      this.showToast('Dispatching solar billets to all foundry stations...')
     })
 
-    document.getElementById('btn-reset-world')!.addEventListener('click', () => {
-      this.game?.resetWorld()
-      this.showToast('Circuit, bowling pins & stars reset!')
+    document.getElementById('btn-overview')!.addEventListener('click', () => {
+      this.closeDrawer()
+    })
+
+    document.getElementById('btn-open-proximity')!.addEventListener('click', () => {
+      if (this.proximityStation) this.selectStation(this.proximityStation)
     })
 
     document.addEventListener('click', (e) => {
@@ -308,15 +325,15 @@ class InteractiveWorldApp {
         return
       }
 
-      const ft = el.closest<HTMLElement>('[data-fast-travel]')
-      if (ft?.dataset.fastTravel) {
-        this.fastTravel(ft.dataset.fastTravel)
+      const stBtn = el.closest<HTMLElement>('[data-select-station]')
+      if (stBtn?.dataset.selectStation && STATION_BY_ID[stBtn.dataset.selectStation]) {
+        this.selectStation(STATION_BY_ID[stBtn.dataset.selectStation])
         return
       }
 
       const tpProj = el.closest<HTMLElement>('[data-teleport-project]')
-      if (tpProj?.dataset.teleportProject) {
-        this.fastTravel(tpProj.dataset.teleportProject)
+      if (tpProj?.dataset.teleportProject && STATION_BY_ID[tpProj.dataset.teleportProject]) {
+        this.selectStation(STATION_BY_ID[tpProj.dataset.teleportProject])
         return
       }
 
@@ -338,43 +355,11 @@ class InteractiveWorldApp {
       }
       if (e.code === 'Escape' && this.openDrawerView) {
         this.closeDrawer()
-      } else if (e.code === 'Enter' && !this.openDrawerView && this.activeZone && !this.welcomeVisible) {
-        this.openDrawer(this.zoneToDrawer(this.activeZone))
+      } else if (e.code === 'Enter' && !this.openDrawerView && this.proximityStation && !this.welcomeVisible) {
+        this.selectStation(this.proximityStation)
       }
-    })
-
-    // Mobile touch steering + throttle + boost
-    const syncTouch = () => {
-      this.game?.setVirtualInput(
-        this.touchState.throttle,
-        this.touchState.steer,
-        this.touchState.boost,
-      )
-    }
-    document.querySelectorAll<HTMLButtonElement>('[data-touch]').forEach((btn) => {
-      const kind = btn.dataset.touch
-      const down = (ev: Event) => {
-        ev.preventDefault()
-        this.dismissWelcome()
-        if (kind === 'up') this.touchState.throttle = 1
-        if (kind === 'down') this.touchState.throttle = -1
-        if (kind === 'left') this.touchState.steer = 1
-        if (kind === 'right') this.touchState.steer = -1
-        if (kind === 'boost') this.touchState.boost = true
-        syncTouch()
-      }
-      const up = () => {
-        if (kind === 'up' || kind === 'down') this.touchState.throttle = 0
-        if (kind === 'left' || kind === 'right') this.touchState.steer = 0
-        if (kind === 'boost') this.touchState.boost = false
-        syncTouch()
-      }
-      btn.addEventListener('pointerdown', down)
-      btn.addEventListener('pointerup', up)
-      btn.addEventListener('pointerleave', up)
-      btn.addEventListener('pointercancel', up)
     })
   }
 }
 
-new InteractiveWorldApp()
+new SolarFoundryApp()

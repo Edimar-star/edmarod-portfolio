@@ -43,7 +43,7 @@ function renderAboutDrawer(): string {
   return `
     <div class="drawer-head">
       <div>
-        <div class="kicker">START PLAZA · ABOUT ME</div>
+        <div class="kicker">SOLAR CORE · ABOUT ME</div>
         <h2>${esc(PROFILE.fullName)}</h2>
         <div class="meta-line">${esc(PROFILE.location)} · ${esc(PROFILE.languages.join(' · '))}</div>
       </div>
@@ -93,7 +93,7 @@ function renderExperienceDrawer(): string {
   return `
     <div class="drawer-head">
       <div>
-        <div class="kicker">NORTH HIGHWAY · CAREER TIMELINE</div>
+        <div class="kicker">FOUNDRY HALL · CAREER TIMELINE</div>
         <h2>Professional Experience</h2>
         <div class="meta-line">Enterprise ERP · Fintech Integrations · Cloud Data/ML · Web Marketplaces</div>
       </div>
@@ -134,7 +134,7 @@ function renderSkillsDrawer(): string {
   return `
     <div class="drawer-head">
       <div>
-        <div class="kicker">EAST STUDIO · TECHNICAL STACK &amp; EDUCATION</div>
+        <div class="kicker">BOTANICAL CONSERVATORY · TECHNICAL STACK &amp; EDUCATION</div>
         <h2>Skills, Cloud &amp; Credentials</h2>
         <div class="meta-line">${esc(ed.institution)} · ${esc(PROFILE.languages.join(' · '))}</div>
       </div>
@@ -174,7 +174,7 @@ function renderAllProjectsDrawer(telemetry: EcosystemTelemetry | null): string {
       <div>
         <div class="kicker">LIVE PRODUCTION ECOSYSTEM · 6 SYSTEMS</div>
         <h2>Projects on edmarod.com</h2>
-        <div class="meta-line">Click any project to drive there or launch its live production app</div>
+        <div class="meta-line">Click any station to energize its machinery or launch its live production app</div>
       </div>
       <button type="button" class="drawer-close" data-close-drawer aria-label="Close">✕</button>
     </div>
@@ -196,7 +196,7 @@ function renderAllProjectsDrawer(telemetry: EcosystemTelemetry | null): string {
           </div>
           <div class="btn-row">
             <a class="btn btn-coral" href="${esc(p.liveUrl)}" target="_blank" rel="noopener noreferrer">Launch Live ↗</a>
-            <button type="button" class="btn btn-ink" data-teleport-project="${esc(p.slug)}">Drive &amp; Inspect</button>
+            <button type="button" class="btn btn-ink" data-teleport-project="${esc(p.slug)}">Energize &amp; Inspect ⚡</button>
             <a class="btn btn-paper" href="${esc(p.repoUrl)}" target="_blank" rel="noopener noreferrer">GitHub</a>
           </div>
         </article>
