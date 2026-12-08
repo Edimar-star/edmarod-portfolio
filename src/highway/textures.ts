@@ -1,0 +1,299 @@
+import * as THREE from 'three'
+
+export function createHighwayAsphaltTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas')
+  canvas.width = 1024
+  canvas.height = 1024
+  const ctx = canvas.getContext('2d')!
+
+  // Warm sunset-lit dark slate asphalt base
+  ctx.fillStyle = '#2b2833'
+  ctx.fillRect(0, 0, 1024, 1024)
+
+  // Subtle asphalt aggregate grain
+  for (let i = 0; i < 16000; i++) {
+    const x = Math.random() * 1024
+    const y = Math.random() * 1024
+    const v = 36 + Math.floor(Math.random() * 28)
+    ctx.fillStyle = `rgba(${v + 8}, ${v + 2}, ${v + 10}, 0.25)`
+    ctx.fillRect(x, y, 2, 3)
+  }
+
+  // Subtle darker tire-track grooves on each of the 3 lanes
+  // Road width = 16.4m => lanes at x = -4.2, 0, +4.2 => normalized u = 0.244, 0.50, 0.756
+  const laneCenters = [250, 512, 774]
+  for (const cx of laneCenters) {
+    const grad = ctx.createLinearGradient(cx - 88, 0, cx + 88, 0)
+    grad.addColorStop(0, 'rgba(18, 16, 24, 0)')
+    grad.addColorStop(0.28, 'rgba(18, 16, 24, 0.28)')
+    grad.addColorStop(0.5, 'rgba(18, 16, 24, 0.06)')
+    grad.addColorStop(0.72, 'rgba(18, 16, 24, 0.28)')
+    grad.addColorStop(1, 'rgba(18, 16, 24, 0)')
+    ctx.fillStyle = grad
+    ctx.fillRect(cx - 88, 0, 176, 1024)
+  }
+
+  // Outer shoulder strips (warm amber-tinted concrete edge)
+  ctx.fillStyle = '#3c343f'
+  ctx.fillRect(0, 0, 74, 1024)
+  ctx.fillRect(950, 0, 74, 1024)
+
+  // Solid left amber highway edge line & right crisp warm-white edge line
+  ctx.fillStyle = '#f59e0b'
+  ctx.fillRect(82, 0, 14, 1024)
+  ctx.fillStyle = '#f8ead8'
+  ctx.fillRect(928, 0, 14, 1024)
+
+  // Dashed lane dividers between Left/Center (u=381) and Center/Right (u=643)
+  ctx.fillStyle = '#f7e6cf'
+  for (let y = 32; y < 1024; y += 160) {
+    ctx.fillRect(375, y, 12, 86)
+    ctx.fillRect(637, y, 12, 86)
+  }
+
+  const tex = new THREE.CanvasTexture(canvas)
+  tex.colorSpace = THREE.SRGBColorSpace
+  tex.wrapS = THREE.ClampToEdgeWrapping
+  tex.wrapT = THREE.RepeatWrapping
+  tex.repeat.set(1, 2)
+  tex.anisotropy = 8
+  return tex
+}
+
+export function createDepotPadTexture(index: string, label: string, accentHex: string): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas')
+  canvas.width = 512
+  canvas.height = 1024
+  const ctx = canvas.getContext('2d')!
+
+  // Industrial warm concrete pad
+  ctx.fillStyle = '#473e47'
+  ctx.fillRect(0, 0, 512, 1024)
+
+  for (let i = 0; i < 4500; i++) {
+    const x = Math.random() * 512
+    const y = Math.random() * 1024
+    ctx.fillStyle = `rgba(255, 224, 190, ${Math.random() * 0.06})`
+    ctx.fillRect(x, y, 3, 3)
+  }
+
+  // Border hazard stripe
+  ctx.strokeStyle = accentHex
+  ctx.lineWidth = 14
+  ctx.strokeRect(26, 26, 460, 972)
+
+  // Yellow-amber diagonal safety stripes top & bottom
+  ctx.save()
+  ctx.fillStyle = '#f59e0b'
+  for (let x = -40; x < 540; x += 48) {
+    ctx.beginPath()
+    ctx.moveTo(x, 34)
+    ctx.lineTo(x + 22, 34)
+    ctx.lineTo(x + 42, 92)
+    ctx.lineTo(x + 20, 92)
+    ctx.closePath()
+    ctx.fill()
+
+    ctx.beginPath()
+    ctx.moveTo(x, 932)
+    ctx.lineTo(x + 22, 932)
+    ctx.lineTo(x + 42, 990)
+    ctx.lineTo(x + 20, 990)
+    ctx.closePath()
+    ctx.fill()
+  }
+  ctx.restore()
+
+  // Center bay box
+  ctx.strokeStyle = 'rgba(255, 241, 219, 0.72)'
+  ctx.lineWidth = 6
+  ctx.setLineDash([22, 14])
+  ctx.strokeRect(72, 160, 368, 704)
+  ctx.setLineDash([])
+
+  // Stencil text rotated along lane
+  ctx.save()
+  ctx.translate(256, 512)
+  ctx.rotate(-Math.PI / 2)
+  ctx.textAlign = 'center'
+  ctx.fillStyle = '#fff3de'
+  ctx.font = '800 54px "Plus Jakarta Sans", system-ui, sans-serif'
+  ctx.fillText(`BAY ${index} · ${label.toUpperCase()}`, 0, -14)
+  ctx.fillStyle = accentHex
+  ctx.font = '700 32px "JetBrains Mono", monospace'
+  ctx.fillText('PULL IN TO UNLOAD CONTAINER', 0, 38)
+  ctx.restore()
+
+  const tex = new THREE.CanvasTexture(canvas)
+  tex.colorSpace = THREE.SRGBColorSpace
+  tex.anisotropy = 8
+  return tex
+}
+
+export function createHighwaySignTexture(
+  index: string,
+  title: string,
+  subtitle: string,
+  accentHex: string,
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas')
+  canvas.width = 1024
+  canvas.height = 320
+  const ctx = canvas.getContext('2d')!
+
+  // Deep reflective emerald-slate interstate gantry sign
+  ctx.fillStyle = '#153a32'
+  ctx.fillRect(0, 0, 1024, 320)
+
+  // Crisp outer white reflective border
+  ctx.strokeStyle = '#fff5e4'
+  ctx.lineWidth = 10
+  ctx.strokeRect(14, 14, 996, 292)
+
+  // Exit badge top-right
+  ctx.fillStyle = accentHex
+  ctx.fillRect(746, 30, 244, 72)
+  ctx.fillStyle = '#141118'
+  ctx.font = '800 34px "JetBrains Mono", monospace'
+  ctx.textAlign = 'center'
+  ctx.fillText(`EXIT ${index}`, 868, 78)
+
+  // Top kicker
+  ctx.textAlign = 'left'
+  ctx.fillStyle = '#ffd29d'
+  ctx.font = '700 28px "JetBrains Mono", monospace'
+  ctx.fillText('EDMAROD FREIGHT CORRIDOR · RIGHT BAY', 46, 76)
+
+  // Main title
+  ctx.fillStyle = '#ffffff'
+  ctx.font = '800 56px "Plus Jakarta Sans", system-ui, sans-serif'
+  ctx.fillText(title.toUpperCase(), 46, 166)
+
+  // Subtitle
+  ctx.fillStyle = '#d7efe7'
+  ctx.font = '600 28px "Plus Jakarta Sans", system-ui, sans-serif'
+  ctx.fillText(subtitle, 46, 224)
+
+  // Pull-in instruction bar
+  ctx.fillStyle = 'rgba(255, 245, 228, 0.14)'
+  ctx.fillRect(46, 246, 932, 42)
+  ctx.fillStyle = '#fde68a'
+  ctx.font = '700 24px "JetBrains Mono", monospace'
+  ctx.fillText('PULL RIGHT INTO BAY  OR  PRESS [E] TO UNLOAD   ↗', 64, 275)
+
+  const tex = new THREE.CanvasTexture(canvas)
+  tex.colorSpace = THREE.SRGBColorSpace
+  tex.anisotropy = 8
+  return tex
+}
+
+export function createContainerDecalTexture(
+  code: string,
+  shortLabel: string,
+  accentHex: string,
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas')
+  canvas.width = 512
+  canvas.height = 256
+  const ctx = canvas.getContext('2d')!
+
+  // Corrugated dark-tinted container panel
+  ctx.fillStyle = accentHex
+  ctx.fillRect(0, 0, 512, 256)
+
+  // Corrugated vertical ribs shading
+  for (let x = 0; x < 512; x += 24) {
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.16)'
+    ctx.fillRect(x, 0, 9, 256)
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.12)'
+    ctx.fillRect(x + 9, 0, 5, 256)
+  }
+
+  // Dark industrial brand band
+  ctx.fillStyle = 'rgba(18, 15, 24, 0.82)'
+  ctx.fillRect(20, 48, 472, 160)
+  ctx.strokeStyle = 'rgba(255, 243, 222, 0.45)'
+  ctx.lineWidth = 4
+  ctx.strokeRect(20, 48, 472, 160)
+
+  ctx.fillStyle = '#ffd29d'
+  ctx.font = '700 24px "JetBrains Mono", monospace'
+  ctx.fillText(`EDMAROD FREIGHT // ${code}`, 42, 92)
+
+  ctx.fillStyle = '#ffffff'
+  ctx.font = '800 50px "Plus Jakarta Sans", system-ui, sans-serif'
+  ctx.fillText(shortLabel.toUpperCase(), 42, 154)
+
+  ctx.fillStyle = accentHex
+  ctx.font = '700 20px "JetBrains Mono", monospace'
+  ctx.fillText('DOCKER · CLOUD PAYLOAD · CC0', 42, 190)
+
+  const tex = new THREE.CanvasTexture(canvas)
+  tex.colorSpace = THREE.SRGBColorSpace
+  tex.anisotropy = 4
+  return tex
+}
+
+export function createGoldenHourSkyDome(): THREE.Mesh {
+  const geo = new THREE.SphereGeometry(420, 32, 24)
+  const mat = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    uniforms: {
+      uTopColor: { value: new THREE.Color('#251d42') }, // twilight indigo-violet zenith
+      uMidColor: { value: new THREE.Color('#9c475f') }, // rose-magenta sunset band
+      uHorizonColor: { value: new THREE.Color('#f79d52') }, // warm molten golden horizon
+      uGroundColor: { value: new THREE.Color('#472c38') }, // warm dusk below horizon
+      uSunDir: { value: new THREE.Vector3(-0.18, 0.16, -0.97).normalize() },
+      uSunColor: { value: new THREE.Color('#fff2c4') },
+    },
+    vertexShader: `
+      varying vec3 vWorldDir;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldDir = normalize(position);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uTopColor;
+      uniform vec3 uMidColor;
+      uniform vec3 uHorizonColor;
+      uniform vec3 uGroundColor;
+      uniform vec3 uSunDir;
+      uniform vec3 uSunColor;
+      varying vec3 vWorldDir;
+
+      void main() {
+        vec3 dir = normalize(vWorldDir);
+        float h = dir.y;
+        vec3 col;
+        if (h < 0.0) {
+          col = mix(uHorizonColor, uGroundColor, smoothstep(0.0, -0.25, h));
+        } else if (h < 0.24) {
+          col = mix(uHorizonColor, uMidColor, smoothstep(0.0, 0.24, h));
+        } else {
+          col = mix(uMidColor, uTopColor, smoothstep(0.24, 0.78, h));
+        }
+
+        // Golden-hour solar disc & radiant atmospheric halo
+        float sunDot = max(dot(dir, uSunDir), 0.0);
+        float sunHalo = pow(sunDot, 7.0) * 0.55;
+        float sunGlow = pow(sunDot, 64.0) * 0.75;
+        float sunDisc = smoothstep(0.9965, 0.9985, sunDot) * 1.4;
+        col += vec3(1.0, 0.62, 0.26) * sunHalo;
+        col += uSunColor * (sunGlow + sunDisc);
+
+        // Warm sunset cloud wisps near horizon
+        float band = exp(-pow((h - 0.11) * 10.5, 2.0));
+        float wave = sin(dir.x * 11.0 + dir.z * 5.0) * cos(dir.x * 5.0 - dir.z * 8.0);
+        col += vec3(1.0, 0.72, 0.42) * band * max(wave, 0.0) * 0.18;
+
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+  })
+  const mesh = new THREE.Mesh(geo, mat)
+  mesh.renderOrder = -1
+  return mesh
+}
