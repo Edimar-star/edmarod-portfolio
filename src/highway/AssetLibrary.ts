@@ -2,42 +2,50 @@ import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { createContainerDecalTexture } from './textures'
 
-export const MODEL_KEYS = [
-  'truck-flat',
-  'wheel-truck',
-  'sedan',
-  'sedan-sports',
-  'taxi',
-  'suv',
-  'van',
-  'hatchback-sports',
-  'police',
-  'delivery',
-  'cone',
-  'shipping-container-a',
-  'shipping-container-b',
-  'shipping-container-c',
-  'building-d',
-  'building-h',
-  'building-j',
-  'building-o',
-  'building-s',
-  'solar-panel-landscape-group',
-  'windmill',
-  'water-tower',
-  'detail-tank-large',
-  'sign-highway-wide',
-  'light-curved',
-  'construction-barrier',
-  'tree_palmDetailedTall',
-  'tree_palmBend',
-  'tree_palmShort',
-  'tree_oak',
-  'rock_largeA',
-  'rock_largeB',
-] as const
+export const MODEL_PATHS = {
+  // Car Kit (resolves /models/cars/Textures/colormap.png)
+  'truck-flat': '/models/cars/truck-flat.glb',
+  'wheel-truck': '/models/cars/wheel-truck.glb',
+  sedan: '/models/cars/sedan.glb',
+  'sedan-sports': '/models/cars/sedan-sports.glb',
+  taxi: '/models/cars/taxi.glb',
+  suv: '/models/cars/suv.glb',
+  van: '/models/cars/van.glb',
+  'hatchback-sports': '/models/cars/hatchback-sports.glb',
+  police: '/models/cars/police.glb',
+  delivery: '/models/cars/delivery.glb',
+  cone: '/models/cars/cone.glb',
 
-export type ModelKey = (typeof MODEL_KEYS)[number]
+  // City Kit Industrial (resolves /models/industrial/Textures/colormap.png)
+  'shipping-container-a': '/models/industrial/shipping-container-a.glb',
+  'shipping-container-b': '/models/industrial/shipping-container-b.glb',
+  'shipping-container-c': '/models/industrial/shipping-container-c.glb',
+  'building-d': '/models/industrial/building-d.glb',
+  'building-h': '/models/industrial/building-h.glb',
+  'building-j': '/models/industrial/building-j.glb',
+  'building-o': '/models/industrial/building-o.glb',
+  'building-s': '/models/industrial/building-s.glb',
+  'solar-panel-landscape-group': '/models/industrial/solar-panel-landscape-group.glb',
+  windmill: '/models/industrial/windmill.glb',
+  'water-tower': '/models/industrial/water-tower.glb',
+  'detail-tank-large': '/models/industrial/detail-tank-large.glb',
+
+  // City Kit Roads (resolves /models/roads/Textures/colormap.png)
+  'sign-highway-wide': '/models/roads/sign-highway-wide.glb',
+  'light-curved': '/models/roads/light-curved.glb',
+  'construction-barrier': '/models/roads/construction-barrier.glb',
+
+  // Nature Kit (material baseColorFactor)
+  tree_palmDetailedTall: '/models/nature/tree_palmDetailedTall.glb',
+  tree_palmBend: '/models/nature/tree_palmBend.glb',
+  tree_palmShort: '/models/nature/tree_palmShort.glb',
+  tree_oak: '/models/nature/tree_oak.glb',
+  rock_largeA: '/models/nature/rock_largeA.glb',
+  rock_largeB: '/models/nature/rock_largeB.glb',
+} as const
+
+export type ModelKey = keyof typeof MODEL_PATHS
+export const MODEL_KEYS = Object.keys(MODEL_PATHS) as ModelKey[]
 
 export const TRAFFIC_CAR_KEYS: ModelKey[] = [
   'sedan',
@@ -61,8 +69,10 @@ export class AssetLibrary {
 
     await Promise.all(
       MODEL_KEYS.map(async (key) => {
+        const url = MODEL_PATHS[key]
+        const isNature = url.includes('/models/nature/')
         try {
-          const gltf = await this.loader.loadAsync(`/models/${key}.glb`)
+          const gltf = await this.loader.loadAsync(url)
           const root = gltf.scene
 
           root.traverse((child) => {
@@ -73,21 +83,30 @@ export class AssetLibrary {
               const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
               for (const m of mats) {
                 if (m instanceof THREE.MeshStandardMaterial) {
-                  m.roughness = Math.min(Math.max(m.roughness, 0.38), 0.85)
-                  m.metalness = Math.min(m.metalness, 0.25)
+                  if (m.map) {
+                    m.map.colorSpace = THREE.SRGBColorSpace
+                    m.map.needsUpdate = true
+                  }
+                  if (isNature) {
+                    // Kenney Nature Kit exports metallicFactor=1 by default; fix so foliage is vibrant green!
+                    m.metalness = 0.04
+                    m.roughness = 0.82
+                  } else {
+                    m.metalness = Math.min(m.metalness, 0.16)
+                    m.roughness = Math.min(Math.max(m.roughness, 0.42), 0.78)
+                  }
                 }
               }
             }
           })
 
-          // Measure original bounding box to normalize grounding later
+          // Measure original bounding box to normalize grounding at y = 0
           root.updateMatrixWorld(true)
           const box = new THREE.Box3().setFromObject(root)
           const size = new THREE.Vector3()
           box.getSize(size)
           this.baseSizes.set(key, size)
 
-          // Shift internal root so its bottom sits cleanly at y = 0 and X/Z centered
           const center = new THREE.Vector3()
           box.getCenter(center)
           const wrapper = new THREE.Group()
@@ -95,7 +114,7 @@ export class AssetLibrary {
           wrapper.add(root)
           this.templates.set(key, wrapper)
         } catch (err) {
-          console.warn(`[AssetLibrary] Fallback for ${key}.glb:`, err)
+          console.warn(`[AssetLibrary] Fallback for ${key}:`, err)
         } finally {
           loaded += 1
           onProgress?.(loaded / total)
@@ -106,18 +125,20 @@ export class AssetLibrary {
 
   /**
    * Clones a loaded Kenney CC0 model grounded at y = 0.
-   * Pass uniform `scale` OR `targetHeight` to scale proportionally.
+   * Optional `tintHex` applies a subtle color shift to cloned materials.
    */
-  clone(key: ModelKey, opts: { scale?: number; targetHeight?: number; targetLength?: number } = {}): THREE.Group {
+  clone(
+    key: ModelKey,
+    opts: { scale?: number; targetHeight?: number; targetLength?: number; tintHex?: string; tintStrength?: number } = {},
+  ): THREE.Group {
     const tpl = this.templates.get(key)
     const size = this.baseSizes.get(key)
     const out = new THREE.Group()
 
     if (!tpl || !size) {
-      // Safe fallback box (should never trigger when public/models/*.glb are present)
       const fb = new THREE.Mesh(
         new THREE.BoxGeometry(1.8, 1.5, 2.4),
-        new THREE.MeshStandardMaterial({ color: '#f59e0b', roughness: 0.5 }),
+        new THREE.MeshStandardMaterial({ color: opts.tintHex ?? '#f59e0b', roughness: 0.5 }),
       )
       fb.position.y = 0.75
       fb.castShadow = true
@@ -134,13 +155,29 @@ export class AssetLibrary {
       s = opts.targetLength / Math.max(size.x, size.z)
     }
     cloned.scale.setScalar(s)
+
+    if (opts.tintHex) {
+      const tint = new THREE.Color(opts.tintHex)
+      const strength = opts.tintStrength ?? 0.35
+      cloned.traverse((child) => {
+        if ((child as THREE.Mesh).isMesh) {
+          const mesh = child as THREE.Mesh
+          if (mesh.material instanceof THREE.MeshStandardMaterial) {
+            const mat = mesh.material.clone()
+            mat.color.lerp(tint, strength)
+            mesh.material = mat
+          }
+        }
+      })
+    }
+
     out.add(cloned)
     return out
   }
 
   /**
    * Builds a bespoke cargo container from Kenney's real CC0 shipping-container GLB,
-   * scaled to standard highway semi-trailer proportions (~2.5m W × 2.55m H × 6.2m L)
+   * scaled to highway semi-trailer proportions (~2.42m W × 2.42m H × 6.0m L)
    * with high-DPI stop decals mounted on both sides.
    */
   createCargoContainer(
@@ -150,15 +187,13 @@ export class AssetLibrary {
     accentHex: string,
   ): THREE.Group {
     const containerGroup = new THREE.Group()
-    const raw = this.clone(variant)
+    const raw = this.clone(variant, { tintHex: accentHex, tintStrength: 0.65 })
 
-    // Measure current container and fit to ~2.45m wide, 2.45m high, 6.1m long along Z
     raw.updateMatrixWorld(true)
     const box = new THREE.Box3().setFromObject(raw)
     const size = new THREE.Vector3()
     box.getSize(size)
 
-    // If the container's long axis is along X, rotate 90deg so length lies along Z (highway axis)
     if (size.x > size.z * 1.15) {
       raw.rotation.y = Math.PI / 2
       raw.updateMatrixWorld(true)
@@ -170,29 +205,14 @@ export class AssetLibrary {
     const sy = size.y > 0.01 ? 2.42 / size.y : 1
     const sz = size.z > 0.01 ? 6.0 / size.z : 1
     raw.scale.set(sx, sy, sz)
-
-    // Subtle accent tint on the shipping container material while keeping Kenney's shading
-    const tint = new THREE.Color(accentHex)
-    raw.traverse((child) => {
-      if ((child as THREE.Mesh).isMesh) {
-        const mesh = child as THREE.Mesh
-        if (mesh.material instanceof THREE.MeshStandardMaterial) {
-          const mat = mesh.material.clone()
-          mat.color.lerp(tint, 0.58)
-          mat.roughness = 0.52
-          mat.metalness = 0.22
-          mesh.material = mat
-        }
-      }
-    })
     containerGroup.add(raw)
 
     // Side decals on left (-X) and right (+X) container walls
     const decalTex = createContainerDecalTexture(code, shortLabel, accentHex)
     const decalMat = new THREE.MeshStandardMaterial({
       map: decalTex,
-      roughness: 0.48,
-      metalness: 0.15,
+      roughness: 0.45,
+      metalness: 0.12,
     })
     const decalGeo = new THREE.PlaneGeometry(5.1, 1.85)
 
@@ -206,14 +226,14 @@ export class AssetLibrary {
     rightDecal.rotation.y = Math.PI / 2
     containerGroup.add(rightDecal)
 
-    // Subtle top roof beacon strip so player sees cargo color clearly from chase cam
+    // Top roof stripe so player clearly identifies active container from chase camera
     const roofStripe = new THREE.Mesh(
-      new THREE.BoxGeometry(2.1, 0.08, 5.5),
+      new THREE.BoxGeometry(2.15, 0.09, 5.6),
       new THREE.MeshStandardMaterial({
         color: accentHex,
         emissive: accentHex,
-        emissiveIntensity: 0.28,
-        roughness: 0.35,
+        emissiveIntensity: 0.35,
+        roughness: 0.32,
       }),
     )
     roofStripe.position.set(0, 2.45, 0)
