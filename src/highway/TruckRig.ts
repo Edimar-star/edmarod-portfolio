@@ -13,6 +13,10 @@ export class TruckRig {
   private readonly trailerWheels: THREE.Object3D[] = []
   private readonly brakeLightMats: THREE.MeshStandardMaterial[] = []
   private readonly exhaustPuffs: { mesh: THREE.Mesh; life: number; vx: number; vy: number }[] = []
+  private headSpotLight: THREE.SpotLight | null = null
+  private headBeamMat: THREE.MeshBasicMaterial | null = null
+  private hornRingMesh: THREE.Mesh | null = null
+  private hornRingLife = 0
 
   private activeContainer: THREE.Group | null = null
   private activeContainerStopId: string | null = null
@@ -151,6 +155,7 @@ export class TruckRig {
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     })
+    this.headBeamMat = coneMat
     for (const side of [-0.78, 0.78]) {
       const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.2, 0.1), headMat)
       lamp.position.set(side, 0.92, -4.66)
@@ -162,13 +167,31 @@ export class TruckRig {
       this.tractorGroup.add(beam)
     }
 
-    const headLight = new THREE.SpotLight('#ffd88a', 4.4, 36, Math.PI / 4.2, 0.55, 1.2)
+    const headLight = new THREE.SpotLight('#ffd88a', 4.4, 46, Math.PI / 4.0, 0.55, 1.1)
     headLight.position.set(0, 1.4, -4.3)
     const target = new THREE.Object3D()
-    target.position.set(0, 0, -18)
+    target.position.set(0, 0, -20)
     this.tractorGroup.add(target)
     headLight.target = target
     this.tractorGroup.add(headLight)
+    this.headSpotLight = headLight
+
+    // Visual acoustic wave ring expanding from cab when player blasts the Air Horn!
+    const hornRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.9, 1.35, 32),
+      new THREE.MeshBasicMaterial({
+        color: '#fde047',
+        transparent: true,
+        opacity: 0,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    )
+    hornRing.rotation.x = -Math.PI / 2
+    hornRing.position.set(0, 2.2, -3.8)
+    hornRing.visible = false
+    this.tractorGroup.add(hornRing)
+    this.hornRingMesh = hornRing
 
     // Amber cab roof clearance markers
     const amberMat = new THREE.MeshStandardMaterial({
@@ -304,8 +327,22 @@ export class TruckRig {
     return this.trailerYaw
   }
 
+  setHeadlightStrength(spotIntensity: number, beamOpacity: number): void {
+    if (this.headSpotLight) this.headSpotLight.intensity = spotIntensity
+    if (this.headBeamMat) this.headBeamMat.opacity = beamOpacity
+  }
+
+  triggerHornPulse(): void {
+    this.hornRingLife = 0.55
+    if (this.hornRingMesh) {
+      this.hornRingMesh.visible = true
+      this.hornRingMesh.scale.setScalar(1)
+    }
+  }
+
   resetPose(): void {
     this.trailerYaw = 0
+    this.group.rotation.set(0, 0, 0)
     this.trailerPivot.rotation.set(0, 0, 0)
     this.tractorGroup.rotation.set(0, 0, 0)
     this.tractorGroup.position.set(0, 0, 0)
@@ -374,6 +411,19 @@ export class TruckRig {
       puff.mesh.scale.addScalar(dt * 1.65)
       const mat = puff.mesh.material as THREE.MeshBasicMaterial
       mat.opacity = Math.max(0, (puff.life / 0.65) * (isBoosting ? 0.34 : 0.18))
+    }
+
+    // Animate visual acoustic horn shockwave ring
+    if (this.hornRingLife > 0 && this.hornRingMesh) {
+      this.hornRingLife -= dt
+      if (this.hornRingLife <= 0) {
+        this.hornRingMesh.visible = false
+      } else {
+        const progress = 1 - this.hornRingLife / 0.55
+        this.hornRingMesh.scale.setScalar(1 + progress * 5.8)
+        const mat = this.hornRingMesh.material as THREE.MeshBasicMaterial
+        mat.opacity = (1 - progress) * 0.72
+      }
     }
   }
 }

@@ -2,6 +2,8 @@ import './styles/main.css'
 import { PROFILE } from './data/profile'
 import { PROJECTS, type Project } from './data/projects'
 import { AssetLibrary } from './highway/AssetLibrary'
+import { AudioFX } from './highway/AudioFX'
+import { TIME_ORDER, TIME_PRESETS, type TimeOfDay } from './highway/environment'
 import { HighwayGame, type CrashSummary, type HighwayHudSnapshot } from './highway/HighwayGame'
 import { HIGHWAY_STOPS, type HighwayStop } from './highway/stops'
 import { ProjectsPortWorld, type PortHudSnapshot } from './port/ProjectsPortWorld'
@@ -21,7 +23,7 @@ app.innerHTML = `
       <div class="loader-kicker">EDMAROD FREIGHT CORRIDOR · BARRANQUILLA → CLOUD</div>
       <h1 class="loader-title">Golden-Hour Highway &amp; Cargo Port</h1>
       <p class="loader-sub">
-        Loading CC0 3D models, painted trucks, coastal hills &amp; animated cargo courier (Kenney.nl).
+        Loading CC0 3D models, painted semi-truck, dynamic sky, Web Audio engine &amp; animated cargo courier.
       </p>
       <div class="loader-bar-track">
         <div id="loader-fill" class="loader-bar-fill"></div>
@@ -36,7 +38,7 @@ app.innerHTML = `
       <div class="crash-card">
         <div class="crash-kicker">COLLISION DETECTED · FREIGHT RUN ENDED</div>
         <h2 class="crash-title">Truck Wrecked!</h2>
-        <p class="crash-sub">Watch your articulated trailer clearance when weaving between lanes — or enable Auto-Pilot (P).</p>
+        <p class="crash-sub">Watch your articulated trailer clearance, blast your Horn (H) to clear slow cars, or enable Auto-Pilot (P).</p>
         <div class="crash-stats">
           <div>
             <span>SCORE</span>
@@ -96,22 +98,21 @@ app.innerHTML = `
           <button type="button" class="route-pill" id="btn-port-directory">All Projects Grid</button>
         </nav>
 
-        <!-- WORLD 1 Right Tools -->
-        <div class="hud-panel hud-right-tools" id="highway-tools">
-          <div class="score-block">
-            <span class="score-label">FREIGHT SCORE</span>
+        <!-- Right Controls: Score + Horn + Time-of-Day + Auto-Pilot + Music + SFX -->
+        <div class="hud-panel hud-right-tools" id="shared-tools">
+          <div class="score-block" id="highway-score-block">
+            <span class="score-label">SCORE</span>
             <span class="score-val"><span id="hud-score">0</span><span id="hud-combo" class="combo-tag" style="display:none;">×2</span></span>
           </div>
-          <button type="button" class="hud-btn" id="btn-autopilot" title="Toggle Auto-Pilot (P)">AUTO-PILOT</button>
-          <button type="button" class="hud-btn" id="btn-mute" title="Toggle Audio">SFX ON</button>
-        </div>
-
-        <!-- WORLD 2 Right Tools -->
-        <div class="hud-panel hud-right-tools is-hidden-ui" id="port-tools">
-          <div class="score-block" style="border-right:none;padding-right:0;">
-            <span class="score-label">PROJECTS CARGO PORT</span>
-            <span class="score-val" id="port-delivered-val">0 / ${PROJECTS.length} DELIVERED</span>
+          <div class="score-block is-hidden-ui" id="port-score-block">
+            <span class="score-label">DELIVERED</span>
+            <span class="score-val" id="port-delivered-val">0/${PROJECTS.length}</span>
           </div>
+          <button type="button" class="hud-btn" id="btn-horn" title="Blast Air Horn (H) — cars ahead yield lane!">📯 HORN</button>
+          <button type="button" class="hud-btn" id="btn-time" title="Cycle Sunset / Night / Sunrise / Day (T)">🌇 Sunset</button>
+          <button type="button" class="hud-btn" id="btn-autopilot" title="Toggle Auto-Pilot (P)">AUTO</button>
+          <button type="button" class="hud-btn is-active" id="btn-music" title="Toggle Synthwave Driving Music">🎵 ON</button>
+          <button type="button" class="hud-btn" id="btn-mute" title="Toggle Engine &amp; SFX">🔊 ON</button>
         </div>
       </div>
 
@@ -138,8 +139,9 @@ app.innerHTML = `
 
         <div class="hud-panel key-hints">
           <span><span class="key-cap">A</span>/<span class="key-cap">D</span> Steer</span>
-          <span><span class="key-cap">W</span>/<span class="key-cap">S</span> Speed</span>
-          <span><span class="key-cap">SPACE</span> Boost</span>
+          <span><span class="key-cap">SPACE</span> Turbo</span>
+          <span><span class="key-cap">H</span> Horn</span>
+          <span><span class="key-cap">T</span> Sky</span>
           <span><span class="key-cap">E</span> Exit</span>
           <span><span class="key-cap">P</span> Auto</span>
         </div>
@@ -147,6 +149,7 @@ app.innerHTML = `
         <div class="touch-controls">
           <button type="button" class="touch-btn" id="touch-left" aria-label="Steer Left">◀</button>
           <button type="button" class="touch-btn" id="touch-right" aria-label="Steer Right">▶</button>
+          <button type="button" class="touch-btn" id="touch-horn" aria-label="Horn">📯</button>
           <button type="button" class="touch-btn is-boost" id="touch-boost">TURBO</button>
         </div>
       </div>
@@ -171,6 +174,7 @@ app.innerHTML = `
         <div class="hud-panel key-hints">
           <span><span class="key-cap">W</span><span class="key-cap">A</span><span class="key-cap">S</span><span class="key-cap">D</span> Walk</span>
           <span><span class="key-cap">SHIFT</span> Sprint</span>
+          <span><span class="key-cap">T</span> Sky</span>
           <span><span class="key-cap">E</span> Deliver</span>
         </div>
 
@@ -203,9 +207,9 @@ const crashDepots = document.getElementById('crash-depots')!
 const statusDot = document.getElementById('status-dot')!
 const statusText = document.getElementById('status-text')!
 
-// World 1 HUD refs
 const highwayRouteBar = document.getElementById('highway-route-bar')!
-const highwayTools = document.getElementById('highway-tools')!
+const highwayScoreBlock = document.getElementById('highway-score-block')!
+const portScoreBlock = document.getElementById('port-score-block')!
 const highwayBottom = document.getElementById('highway-bottom')!
 const hudScore = document.getElementById('hud-score')!
 const hudCombo = document.getElementById('hud-combo')!
@@ -214,12 +218,13 @@ const hudNextKicker = document.getElementById('hud-next-kicker')!
 const hudNextName = document.getElementById('hud-next-name')!
 const dockPrompt = document.getElementById('dock-prompt')!
 const dockTitle = document.getElementById('dock-title')!
+const btnHorn = document.getElementById('btn-horn')!
+const btnTime = document.getElementById('btn-time')!
 const btnAutopilot = document.getElementById('btn-autopilot')!
+const btnMusic = document.getElementById('btn-music')!
 const btnMute = document.getElementById('btn-mute')!
 
-// World 2 HUD refs
 const portRouteBar = document.getElementById('port-route-bar')!
-const portTools = document.getElementById('port-tools')!
 const portBottom = document.getElementById('port-bottom')!
 const portSelect = document.getElementById('port-project-select') as HTMLSelectElement
 const portDeliveredVal = document.getElementById('port-delivered-val')!
@@ -231,11 +236,20 @@ const portPromptTitle = document.getElementById('port-prompt-title')!
 const drawerBackdrop = document.getElementById('drawer-backdrop')!
 const drawerSheet = document.getElementById('drawer-sheet')!
 
+const sharedAudio = new AudioFX()
 let telemetry: EcosystemTelemetry | null = null
 let activeWorld: ActiveWorld = 'highway'
+let timeIndex = 0
 let highwayGame!: HighwayGame
 let portWorld!: ProjectsPortWorld
 let isCrashed = false
+
+// Unlock Web Audio cleanly on first pointer/key gesture & blur clicked HUD buttons so Space NEVER misfires them!
+window.addEventListener('pointerdown', () => sharedAudio.unlock(), { once: true })
+document.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest('button')
+  if (btn) btn.blur()
+})
 
 function showToast(text: string, tone: 'gold' | 'emerald' | 'coral' = 'gold'): void {
   const el = document.createElement('div')
@@ -250,6 +264,16 @@ function showToast(text: string, tone: 'gold' | 'emerald' | 'coral' = 'gold'): v
     el.style.opacity = '0'
     window.setTimeout(() => el.remove(), 260)
   }, 2200)
+}
+
+function cycleTimeOfDay(): void {
+  timeIndex = (timeIndex + 1) % TIME_ORDER.length
+  const tod: TimeOfDay = TIME_ORDER[timeIndex]
+  const preset = TIME_PRESETS[tod]
+  highwayGame?.setTimeOfDay(tod)
+  portWorld?.setTimeOfDay(tod)
+  btnTime.textContent = `${preset.icon} ${preset.label}`
+  showToast(`${preset.icon} SKY MODE: ${preset.label.toUpperCase()}`, 'gold')
 }
 
 function hideCrashModal(): void {
@@ -282,11 +306,13 @@ function switchWorld(target: ActiveWorld, deliverSlugAfter?: string): void {
     portMount.classList.toggle('is-hidden-world', !isPort)
 
     highwayRouteBar.classList.toggle('is-hidden-ui', isPort)
-    highwayTools.classList.toggle('is-hidden-ui', isPort)
+    highwayScoreBlock.classList.toggle('is-hidden-ui', isPort)
     highwayBottom.classList.toggle('is-hidden-ui', isPort)
+    btnHorn.classList.toggle('is-hidden-ui', isPort)
+    btnAutopilot.classList.toggle('is-hidden-ui', isPort)
 
     portRouteBar.classList.toggle('is-hidden-ui', !isPort)
-    portTools.classList.toggle('is-hidden-ui', !isPort)
+    portScoreBlock.classList.toggle('is-hidden-ui', !isPort)
     portBottom.classList.toggle('is-hidden-ui', !isPort)
 
     highwayGame.setPaused(isPort)
@@ -294,9 +320,8 @@ function switchWorld(target: ActiveWorld, deliverSlugAfter?: string): void {
     portWorld.setDrawerOpen(false)
 
     if (!isPort) {
-      // Returning to highway: resume out of bay cleanly (reloading next container!)
       highwayGame.resumeHighway()
-      showToast('BACK ON GOLDEN-HOUR HIGHWAY · DRIVE SAFE!', 'gold')
+      showToast('BACK ON HIGHWAY · DRIVE SAFE!', 'gold')
     } else if (deliverSlugAfter) {
       portWorld.walkToAndDeliverProject(deliverSlugAfter)
     } else {
@@ -356,7 +381,7 @@ async function bootstrapApp(): Promise<void> {
     loaderPct.textContent = `${pct}%`
   })
 
-  highwayGame = new HighwayGame(highwayMount, assets, {
+  highwayGame = new HighwayGame(highwayMount, assets, sharedAudio, {
     onEventToast: (text, tone) => showToast(text, tone),
     onStopUnloaded: (stop) => {
       if (stop.opensWorld === 'port') {
@@ -382,8 +407,10 @@ async function bootstrapApp(): Promise<void> {
       hudNextName.textContent = `${hud.nextStop.index} · ${hud.nextStop.title}`
 
       btnAutopilot.classList.toggle('is-active', hud.autopilot)
-      btnAutopilot.textContent = hud.autopilot ? 'AUTO: ON' : 'AUTO-PILOT'
-      btnMute.textContent = hud.muted ? 'SFX OFF' : 'SFX ON'
+      btnAutopilot.textContent = hud.autopilot ? 'AUTO: ON' : 'AUTO'
+      btnMute.textContent = hud.sfxMuted ? '🔇 OFF' : '🔊 ON'
+      btnMusic.classList.toggle('is-active', hud.musicEnabled)
+      btnMusic.textContent = hud.musicEnabled ? '🎵 ON' : '🎵 OFF'
 
       const pills = highwayRouteBar.querySelectorAll<HTMLButtonElement>('[data-stop-id]')
       for (const pill of pills) {
@@ -401,13 +428,13 @@ async function bootstrapApp(): Promise<void> {
     },
   })
 
-  portWorld = new ProjectsPortWorld(portMount, assets, {
+  portWorld = new ProjectsPortWorld(portMount, assets, sharedAudio, {
     onEventToast: (text, tone) => showToast(text, tone),
     onProjectDelivered: (project) => {
       openDrawer({ kind: 'project', slug: project.slug }, undefined, project)
     },
     onHudUpdate: (hud: PortHudSnapshot) => {
-      portDeliveredVal.textContent = `${hud.deliveredCount} / ${hud.totalProjects} DELIVERED`
+      portDeliveredVal.textContent = `${hud.deliveredCount}/${hud.totalProjects}`
       if (hud.carryingPackage) {
         portCarryKicker.textContent = '📦 CARRYING PROJECT PACKAGE'
         portCarryName.textContent = 'Walk onto any glowing Pier Pad (or select a pier above) to deliver'
@@ -426,7 +453,7 @@ async function bootstrapApp(): Promise<void> {
   })
 
   loader.classList.add('is-hidden')
-  showToast('GOLDEN-HOUR HIGHWAY READY · TAKE EXITS 01-04 OR ENTER PROJECTS PORT!', 'gold')
+  showToast('READY! PRESS [H] TO HONK · [T] FOR DAY/NIGHT · [SPACE] TURBO', 'gold')
 
   void fetchEcosystemTelemetry().then((data) => {
     if (!data) return
@@ -440,7 +467,6 @@ async function bootstrapApp(): Promise<void> {
   })
 }
 
-// World 1 Route Bar clicks
 highwayRouteBar.addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-stop-id]')
   if (!btn?.dataset.stopId) return
@@ -451,7 +477,6 @@ highwayRouteBar.addEventListener('click', (e) => {
     drawerSheet.classList.remove('is-open')
     drawerBackdrop.classList.remove('is-open')
   }
-  // Clicking Projects Port pill enters World 2 immediately!
   if (stop.opensWorld === 'port') {
     switchWorld('port')
     return
@@ -459,49 +484,40 @@ highwayRouteBar.addEventListener('click', (e) => {
   highwayGame.fastForwardToStop(stop.id)
 })
 
-// World 2 Navigation
-document.getElementById('btn-back-to-highway-world')!.addEventListener('click', () => {
-  switchWorld('highway')
-})
+document.getElementById('btn-back-to-highway-world')!.addEventListener('click', () => switchWorld('highway'))
 
 portSelect.addEventListener('change', () => {
   if (!portSelect.value) return
   portWorld.walkToAndDeliverProject(portSelect.value)
   portSelect.value = ''
+  portSelect.blur()
 })
 
-document.getElementById('btn-port-directory')!.addEventListener('click', () => {
-  openDrawer({ kind: 'projects-all' })
-})
-
-document.getElementById('btn-port-deliver')!.addEventListener('click', () => {
-  portWorld.interactNearest()
-})
-
-// Shared Brand & Crash Controls
-document.getElementById('btn-cv')!.addEventListener('click', () => {
-  openDrawer({ kind: 'about' }, HIGHWAY_STOPS[0])
-})
-
+document.getElementById('btn-port-directory')!.addEventListener('click', () => openDrawer({ kind: 'projects-all' }))
+document.getElementById('btn-port-deliver')!.addEventListener('click', () => portWorld.interactNearest())
+document.getElementById('btn-cv')!.addEventListener('click', () => openDrawer({ kind: 'about' }, HIGHWAY_STOPS[0]))
 document.getElementById('btn-manifest')!.addEventListener('click', () => {
-  if (activeWorld === 'highway') {
-    switchWorld('port')
-  } else {
-    openDrawer({ kind: 'projects-all' })
-  }
+  if (activeWorld === 'highway') switchWorld('port')
+  else openDrawer({ kind: 'projects-all' })
 })
-
 document.getElementById('btn-retry-run')!.addEventListener('click', () => {
   hideCrashModal()
   highwayGame.retryRun()
 })
+document.getElementById('btn-crash-port')!.addEventListener('click', () => switchWorld('port'))
 
-document.getElementById('btn-crash-port')!.addEventListener('click', () => {
-  switchWorld('port')
-})
-
+btnHorn.addEventListener('click', () => highwayGame.honkHorn())
+btnTime.addEventListener('click', () => cycleTimeOfDay())
 btnAutopilot.addEventListener('click', () => highwayGame.toggleAutopilot())
-btnMute.addEventListener('click', () => highwayGame.toggleMute())
+btnMusic.addEventListener('click', () => {
+  const on = sharedAudio.toggleMusic()
+  btnMusic.classList.toggle('is-active', on)
+  btnMusic.textContent = on ? '🎵 ON' : '🎵 OFF'
+})
+btnMute.addEventListener('click', () => {
+  const muted = sharedAudio.toggleSfxMute()
+  btnMute.textContent = muted ? '🔇 OFF' : '🔊 ON'
+})
 document.getElementById('btn-dock-now')!.addEventListener('click', () => highwayGame.dockNearestStop())
 
 drawerBackdrop.addEventListener('click', closeDrawer)
@@ -526,28 +542,25 @@ drawerSheet.addEventListener('click', (e) => {
     const stop = HIGHWAY_STOPS.find((s) => s.id === jumpStop)
     drawerSheet.classList.remove('is-open')
     drawerBackdrop.classList.remove('is-open')
-    if (stop?.opensWorld === 'port') {
-      switchWorld('port')
-    } else if (stop) {
-      highwayGame.fastForwardToStop(stop.id)
-    }
+    if (stop?.opensWorld === 'port') switchWorld('port')
+    else if (stop) highwayGame.fastForwardToStop(stop.id)
     return
   }
   const deliverSlug = target.closest<HTMLElement>('[data-deliver-project]')?.dataset.deliverProject
   if (deliverSlug) {
     drawerSheet.classList.remove('is-open')
     drawerBackdrop.classList.remove('is-open')
-    if (activeWorld !== 'port') {
-      switchWorld('port', deliverSlug)
-    } else {
-      portWorld.walkToAndDeliverProject(deliverSlug)
-    }
+    if (activeWorld !== 'port') switchWorld('port', deliverSlug)
+    else portWorld.walkToAndDeliverProject(deliverSlug)
   }
 })
 
 window.addEventListener('keydown', (e) => {
+  sharedAudio.unlock()
   if (e.code === 'Escape' && drawerSheet.classList.contains('is-open')) {
     closeDrawer()
+  } else if (e.code === 'KeyT' && !drawerSheet.classList.contains('is-open')) {
+    cycleTimeOfDay()
   } else if (isCrashed && activeWorld === 'highway' && (e.code === 'KeyR' || e.code === 'Space' || e.code === 'Enter')) {
     e.preventDefault()
     hideCrashModal()
@@ -564,6 +577,7 @@ const bindHold = (id: string, onDown: () => void, onUp: () => void) => {
   const el = document.getElementById(id)!
   el.addEventListener('pointerdown', (e) => {
     e.preventDefault()
+    sharedAudio.unlock()
     onDown()
   })
   el.addEventListener('pointerup', onUp)
@@ -574,6 +588,10 @@ const bindHold = (id: string, onDown: () => void, onUp: () => void) => {
 bindHold('touch-left', () => { touchSteer = -1; syncTouch() }, () => { touchSteer = 0; syncTouch() })
 bindHold('touch-right', () => { touchSteer = 1; syncTouch() }, () => { touchSteer = 0; syncTouch() })
 bindHold('touch-boost', () => { touchBoost = true; syncTouch() }, () => { touchBoost = false; syncTouch() })
+document.getElementById('touch-horn')!.addEventListener('pointerdown', (e) => {
+  e.preventDefault()
+  highwayGame?.honkHorn()
+})
 
 // Mobile touch controls (World 2)
 let pmx = 0
