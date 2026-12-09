@@ -56,6 +56,7 @@ function renderModeSwitch(mode: DrawerDisplayMode): string {
       <button type="button" class="mode-btn ${mode === 'conveyor' ? 'is-active' : ''}" data-set-drawer-mode="conveyor">📦 Machine</button>
       <button type="button" class="mode-btn ${mode === 'full' ? 'is-active' : ''}" data-set-drawer-mode="full">📄 Full Sheet</button>
     </div>
+    <button type="button" class="drawer-peek" data-toggle-peek title="Hide panel to watch full-screen 3D unloading" aria-label="Peek 3D scene">👁️</button>
   `
 }
 
