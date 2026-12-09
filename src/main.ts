@@ -1,21 +1,27 @@
 import './styles/main.css'
 import { PROFILE } from './data/profile'
+import { PROJECTS, type Project } from './data/projects'
+import { AssetLibrary } from './highway/AssetLibrary'
 import { HighwayGame, type CrashSummary, type HighwayHudSnapshot } from './highway/HighwayGame'
 import { HIGHWAY_STOPS, type HighwayStop } from './highway/stops'
+import { ProjectsPortWorld, type PortHudSnapshot } from './port/ProjectsPortWorld'
 import { fetchEcosystemTelemetry, type EcosystemTelemetry } from './services/status'
-import { renderDrawer, type DrawerView } from './ui/renderers'
+import { renderDrawer, type DrawerFooterOpts, type DrawerView } from './ui/renderers'
+
+type ActiveWorld = 'highway' | 'port'
 
 const app = document.getElementById('app')!
 
 app.innerHTML = `
   <div class="stage-wrap">
-    <div id="canvas-mount" class="canvas-mount"></div>
+    <div id="highway-mount" class="canvas-mount"></div>
+    <div id="port-mount" class="canvas-mount is-hidden-world"></div>
 
     <div id="loader" class="loader-screen">
       <div class="loader-kicker">EDMAROD FREIGHT CORRIDOR · BARRANQUILLA → CLOUD</div>
-      <h1 class="loader-title">Golden-Hour Container Highway</h1>
+      <h1 class="loader-title">Golden-Hour Highway &amp; Cargo Port</h1>
       <p class="loader-sub">
-        Loading 32 CC0 3D models &amp; textures (Kenney.nl) — dodge sunset traffic or pull into any of the 9 CV &amp; live project depots.
+        Loading CC0 3D models, painted trucks, coastal hills &amp; animated cargo courier (Kenney.nl).
       </p>
       <div class="loader-bar-track">
         <div id="loader-fill" class="loader-bar-fill"></div>
@@ -23,6 +29,7 @@ app.innerHTML = `
       <div id="loader-pct" class="loader-pct">0%</div>
     </div>
 
+    <div id="world-fade" class="world-fade"></div>
     <div id="toast-stack" class="toast-stack"></div>
 
     <div id="crash-modal" class="crash-overlay" aria-hidden="true">
@@ -40,13 +47,13 @@ app.innerHTML = `
             <strong id="crash-combo">×1</strong>
           </div>
           <div>
-            <span>DEPOTS</span>
-            <strong id="crash-depots">0/9</strong>
+            <span>EXITS</span>
+            <strong id="crash-depots">0/4</strong>
           </div>
         </div>
         <div class="crash-actions">
           <button type="button" id="btn-retry-run" class="dock-cta">↻ Retry Highway Run [R]</button>
-          <button type="button" id="btn-crash-cv" class="hud-btn">Open CV &amp; Projects</button>
+          <button type="button" id="btn-crash-port" class="hud-btn">Enter Projects Port 📦</button>
         </div>
       </div>
     </div>
@@ -64,21 +71,33 @@ app.innerHTML = `
           </div>
           <div class="brand-actions">
             <button type="button" class="hud-btn" id="btn-cv">CV</button>
-            <button type="button" class="hud-btn" id="btn-manifest">6 Apps</button>
+            <button type="button" class="hud-btn" id="btn-manifest">Projects (${PROJECTS.length})</button>
           </div>
         </div>
 
-        <nav class="hud-panel route-bar" id="route-bar" aria-label="Highway Depots">
+        <!-- WORLD 1: Compact 4-Stop Highway Route Bar -->
+        <nav class="hud-panel route-bar" id="highway-route-bar" aria-label="Highway Exits">
           ${HIGHWAY_STOPS.map(
             (s) => `
-            <button type="button" class="route-pill" data-stop-id="${s.id}" title="Fast-forward to ${s.title}">
+            <button type="button" class="route-pill ${s.opensWorld ? 'is-port-pill' : ''}" data-stop-id="${s.id}" title="${s.title}">
               <span class="idx">${s.index}</span>
               <span>${s.shortLabel}</span>
             </button>`,
           ).join('')}
         </nav>
 
-        <div class="hud-panel hud-right-tools">
+        <!-- WORLD 2: Scalable Cargo Port Projects Bar -->
+        <nav class="hud-panel route-bar is-hidden-ui" id="port-route-bar" aria-label="Projects Cargo Port">
+          <button type="button" class="route-pill is-port-back" id="btn-back-to-highway-world">← Drive Highway</button>
+          <select id="port-project-select" class="port-select" aria-label="Jump to project pier">
+            <option value="">Deliver to Project Pier (${PROJECTS.length})…</option>
+            ${PROJECTS.map((p) => `<option value="${p.slug}">${p.index} · ${p.name} (${p.phase})</option>`).join('')}
+          </select>
+          <button type="button" class="route-pill" id="btn-port-directory">All Projects Grid</button>
+        </nav>
+
+        <!-- WORLD 1 Right Tools -->
+        <div class="hud-panel hud-right-tools" id="highway-tools">
           <div class="score-block">
             <span class="score-label">FREIGHT SCORE</span>
             <span class="score-val"><span id="hud-score">0</span><span id="hud-combo" class="combo-tag" style="display:none;">×2</span></span>
@@ -86,16 +105,25 @@ app.innerHTML = `
           <button type="button" class="hud-btn" id="btn-autopilot" title="Toggle Auto-Pilot (P)">AUTO-PILOT</button>
           <button type="button" class="hud-btn" id="btn-mute" title="Toggle Audio">SFX ON</button>
         </div>
+
+        <!-- WORLD 2 Right Tools -->
+        <div class="hud-panel hud-right-tools is-hidden-ui" id="port-tools">
+          <div class="score-block" style="border-right:none;padding-right:0;">
+            <span class="score-label">PROJECTS CARGO PORT</span>
+            <span class="score-val" id="port-delivered-val">0 / ${PROJECTS.length} DELIVERED</span>
+          </div>
+        </div>
       </div>
 
-      <div class="hud-bottom">
+      <!-- WORLD 1 Bottom HUD -->
+      <div class="hud-bottom" id="highway-bottom">
         <div class="hud-panel dash-card">
           <div class="speed-gauge">
             <span id="hud-speed" class="speed-num">80</span>
             <span class="speed-unit">KM/H</span>
           </div>
           <div class="next-stop-box">
-            <span id="hud-next-kicker" class="next-stop-kicker">NEXT DEPOT · 190M</span>
+            <span id="hud-next-kicker" class="next-stop-kicker">NEXT EXIT · 200M</span>
             <span id="hud-next-name" class="next-stop-name">01 · HQ · Edilberto Rodríguez</span>
           </div>
         </div>
@@ -103,16 +131,16 @@ app.innerHTML = `
         <div id="dock-prompt" class="dock-prompt">
           <div class="dock-prompt-copy">
             <strong id="dock-title">EXIT 01 · HQ · EDILBERTO</strong>
-            <span id="dock-sub">Pull into right bay or press [E] to unload · Keep straight to race</span>
+            <span id="dock-sub">Take right off-ramp or press [E] to exit · Keep straight to race</span>
           </div>
-          <button type="button" id="btn-dock-now" class="dock-cta">Unload Container [E]</button>
+          <button type="button" id="btn-dock-now" class="dock-cta">Take Exit [E]</button>
         </div>
 
         <div class="hud-panel key-hints">
           <span><span class="key-cap">A</span>/<span class="key-cap">D</span> Steer</span>
           <span><span class="key-cap">W</span>/<span class="key-cap">S</span> Speed</span>
           <span><span class="key-cap">SPACE</span> Boost</span>
-          <span><span class="key-cap">E</span> Unload</span>
+          <span><span class="key-cap">E</span> Exit</span>
           <span><span class="key-cap">P</span> Auto</span>
         </div>
 
@@ -120,6 +148,37 @@ app.innerHTML = `
           <button type="button" class="touch-btn" id="touch-left" aria-label="Steer Left">◀</button>
           <button type="button" class="touch-btn" id="touch-right" aria-label="Steer Right">▶</button>
           <button type="button" class="touch-btn is-boost" id="touch-boost">TURBO</button>
+        </div>
+      </div>
+
+      <!-- WORLD 2 Bottom HUD -->
+      <div class="hud-bottom is-hidden-ui" id="port-bottom">
+        <div class="hud-panel dash-card">
+          <div class="next-stop-box">
+            <span id="port-carry-kicker" class="next-stop-kicker">📦 CARRYING PROJECT PACKAGE</span>
+            <span id="port-carry-name" class="next-stop-name">Walk onto any glowing Pier Pad to deliver &amp; inspect</span>
+          </div>
+        </div>
+
+        <div id="port-prompt" class="dock-prompt">
+          <div class="dock-prompt-copy">
+            <strong id="port-prompt-title">PIER 01 · WEGOTYOU</strong>
+            <span>Press [E] or click to deliver package &amp; inspect system</span>
+          </div>
+          <button type="button" id="btn-port-deliver" class="dock-cta">Deliver Package [E]</button>
+        </div>
+
+        <div class="hud-panel key-hints">
+          <span><span class="key-cap">W</span><span class="key-cap">A</span><span class="key-cap">S</span><span class="key-cap">D</span> Walk</span>
+          <span><span class="key-cap">SHIFT</span> Sprint</span>
+          <span><span class="key-cap">E</span> Deliver</span>
+        </div>
+
+        <div class="touch-controls">
+          <button type="button" class="touch-btn" id="ptouch-left" aria-label="Left">◀</button>
+          <button type="button" class="touch-btn" id="ptouch-up" aria-label="Forward">▲</button>
+          <button type="button" class="touch-btn" id="ptouch-down" aria-label="Back">▼</button>
+          <button type="button" class="touch-btn" id="ptouch-right" aria-label="Right">▶</button>
         </div>
       </div>
     </div>
@@ -130,10 +189,12 @@ app.innerHTML = `
 `
 
 // DOM references
-const canvasMount = document.getElementById('canvas-mount')!
+const highwayMount = document.getElementById('highway-mount')!
+const portMount = document.getElementById('port-mount')!
 const loader = document.getElementById('loader')!
 const loaderFill = document.getElementById('loader-fill')!
 const loaderPct = document.getElementById('loader-pct')!
+const worldFade = document.getElementById('world-fade')!
 const toastStack = document.getElementById('toast-stack')!
 const crashModal = document.getElementById('crash-modal')!
 const crashScore = document.getElementById('crash-score')!
@@ -141,7 +202,11 @@ const crashCombo = document.getElementById('crash-combo')!
 const crashDepots = document.getElementById('crash-depots')!
 const statusDot = document.getElementById('status-dot')!
 const statusText = document.getElementById('status-text')!
-const routeBar = document.getElementById('route-bar')!
+
+// World 1 HUD refs
+const highwayRouteBar = document.getElementById('highway-route-bar')!
+const highwayTools = document.getElementById('highway-tools')!
+const highwayBottom = document.getElementById('highway-bottom')!
 const hudScore = document.getElementById('hud-score')!
 const hudCombo = document.getElementById('hud-combo')!
 const hudSpeed = document.getElementById('hud-speed')!
@@ -151,12 +216,25 @@ const dockPrompt = document.getElementById('dock-prompt')!
 const dockTitle = document.getElementById('dock-title')!
 const btnAutopilot = document.getElementById('btn-autopilot')!
 const btnMute = document.getElementById('btn-mute')!
-const btnDockNow = document.getElementById('btn-dock-now')!
+
+// World 2 HUD refs
+const portRouteBar = document.getElementById('port-route-bar')!
+const portTools = document.getElementById('port-tools')!
+const portBottom = document.getElementById('port-bottom')!
+const portSelect = document.getElementById('port-project-select') as HTMLSelectElement
+const portDeliveredVal = document.getElementById('port-delivered-val')!
+const portCarryKicker = document.getElementById('port-carry-kicker')!
+const portCarryName = document.getElementById('port-carry-name')!
+const portPrompt = document.getElementById('port-prompt')!
+const portPromptTitle = document.getElementById('port-prompt-title')!
+
 const drawerBackdrop = document.getElementById('drawer-backdrop')!
 const drawerSheet = document.getElementById('drawer-sheet')!
 
 let telemetry: EcosystemTelemetry | null = null
-let activeStop: HighwayStop | null = null
+let activeWorld: ActiveWorld = 'highway'
+let highwayGame!: HighwayGame
+let portWorld!: ProjectsPortWorld
 let isCrashed = false
 
 function showToast(text: string, tone: 'gold' | 'emerald' | 'coral' = 'gold'): void {
@@ -171,7 +249,7 @@ function showToast(text: string, tone: 'gold' | 'emerald' | 'coral' = 'gold'): v
     el.style.transition = 'opacity 0.25s ease'
     el.style.opacity = '0'
     window.setTimeout(() => el.remove(), 260)
-  }, 2100)
+  }, 2200)
 }
 
 function hideCrashModal(): void {
@@ -184,20 +262,75 @@ function showCrashModal(summary: CrashSummary): void {
   isCrashed = true
   crashScore.textContent = summary.score.toLocaleString('en-US')
   crashCombo.textContent = `×${summary.bestCombo}`
-  crashDepots.textContent = `${summary.deliveredCount}/9`
+  crashDepots.textContent = `${summary.deliveredCount}/${HIGHWAY_STOPS.length}`
   crashModal.classList.add('is-open')
   crashModal.setAttribute('aria-hidden', 'false')
 }
 
-function openDrawer(view: DrawerView, stop?: HighwayStop): void {
+function switchWorld(target: ActiveWorld, deliverSlugAfter?: string): void {
+  if (activeWorld === target && !deliverSlugAfter) return
   hideCrashModal()
-  activeStop = stop ?? null
-  let nextStop: HighwayStop | undefined
-  if (stop) {
-    const idx = HIGHWAY_STOPS.findIndex((s) => s.id === stop.id)
-    nextStop = HIGHWAY_STOPS[(idx + 1) % HIGHWAY_STOPS.length]
+  drawerSheet.classList.remove('is-open')
+  drawerBackdrop.classList.remove('is-open')
+
+  worldFade.classList.add('is-active')
+  window.setTimeout(() => {
+    activeWorld = target
+    const isPort = target === 'port'
+
+    highwayMount.classList.toggle('is-hidden-world', isPort)
+    portMount.classList.toggle('is-hidden-world', !isPort)
+
+    highwayRouteBar.classList.toggle('is-hidden-ui', isPort)
+    highwayTools.classList.toggle('is-hidden-ui', isPort)
+    highwayBottom.classList.toggle('is-hidden-ui', isPort)
+
+    portRouteBar.classList.toggle('is-hidden-ui', !isPort)
+    portTools.classList.toggle('is-hidden-ui', !isPort)
+    portBottom.classList.toggle('is-hidden-ui', !isPort)
+
+    highwayGame.setPaused(isPort)
+    portWorld.setPaused(!isPort)
+    portWorld.setDrawerOpen(false)
+
+    if (!isPort) {
+      // Returning to highway: resume out of bay cleanly (reloading next container!)
+      highwayGame.resumeHighway()
+      showToast('BACK ON GOLDEN-HOUR HIGHWAY · DRIVE SAFE!', 'gold')
+    } else if (deliverSlugAfter) {
+      portWorld.walkToAndDeliverProject(deliverSlugAfter)
+    } else {
+      showToast('WELCOME TO EDMAROD CARGO PORT · DELIVER PACKAGES TO EVERY PROJECT!', 'emerald')
+    }
+
+    worldFade.classList.remove('is-active')
+  }, 240)
+}
+
+function openDrawer(view: DrawerView, stop?: HighwayStop, project?: Project): void {
+  hideCrashModal()
+  let footer: DrawerFooterOpts
+
+  if (activeWorld === 'port') {
+    portWorld.setDrawerOpen(true)
+    const idx = project ? PROJECTS.findIndex((p) => p.slug === project.slug) : -1
+    const nextProj = idx >= 0 ? PROJECTS[(idx + 1) % PROJECTS.length] : PROJECTS[0]
+    footer = {
+      backLabel: '← Back to Cargo Port',
+      nextProjectSlug: nextProj.slug,
+      nextActionLabel: `Deliver Next: ${nextProj.shortName} 📦`,
+    }
+  } else {
+    const idx = stop ? HIGHWAY_STOPS.findIndex((s) => s.id === stop.id) : -1
+    const nextStop = idx >= 0 ? HIGHWAY_STOPS[(idx + 1) % HIGHWAY_STOPS.length] : HIGHWAY_STOPS[0]
+    footer = {
+      backLabel: '← Reload Container & Back to Highway',
+      nextStopId: nextStop.id,
+      nextActionLabel: nextStop.opensWorld ? 'Enter Projects Port 📦 →' : `Next Exit: ${nextStop.shortLabel} →`,
+    }
   }
-  drawerSheet.innerHTML = renderDrawer(view, telemetry, nextStop?.id, nextStop?.shortLabel)
+
+  drawerSheet.innerHTML = renderDrawer(view, telemetry, footer)
   drawerSheet.classList.add('is-open')
   drawerSheet.setAttribute('aria-hidden', 'false')
   drawerBackdrop.classList.add('is-open')
@@ -207,103 +340,169 @@ function closeDrawer(): void {
   drawerSheet.classList.remove('is-open')
   drawerSheet.setAttribute('aria-hidden', 'true')
   drawerBackdrop.classList.remove('is-open')
-  activeStop = null
-  game.resumeHighway()
+
+  if (activeWorld === 'port') {
+    portWorld.setDrawerOpen(false)
+  } else {
+    highwayGame.resumeHighway()
+  }
 }
 
-const game = new HighwayGame(canvasMount, {
-  onLoadProgress: (ratio) => {
+async function bootstrapApp(): Promise<void> {
+  const assets = new AssetLibrary()
+  await assets.loadAll((ratio) => {
     const pct = Math.round(ratio * 100)
     loaderFill.style.width = `${pct}%`
     loaderPct.textContent = `${pct}%`
-  },
-  onReady: () => {
-    loader.classList.add('is-hidden')
-    showToast('GOLDEN-HOUR HIGHWAY READY · AVOID CRASHES OR PULL INTO ANY DEPOT', 'gold')
-  },
-  onEventToast: (text, tone) => {
-    showToast(text, tone)
-  },
-  onStopUnloaded: (stop) => {
-    openDrawer(stop.drawerView, stop)
-  },
-  onGameOver: (summary) => {
-    showCrashModal(summary)
-  },
-  onHudUpdate: (hud: HighwayHudSnapshot) => {
-    hudSpeed.textContent = String(hud.speedKmh)
-    hudSpeed.classList.toggle('is-boost', hud.boosting)
-    hudScore.textContent = hud.score.toLocaleString('en-US')
+  })
 
-    if (hud.combo > 1) {
-      hudCombo.style.display = 'inline-block'
-      hudCombo.textContent = `×${hud.combo}`
-    } else {
-      hudCombo.style.display = 'none'
-    }
+  highwayGame = new HighwayGame(highwayMount, assets, {
+    onEventToast: (text, tone) => showToast(text, tone),
+    onStopUnloaded: (stop) => {
+      if (stop.opensWorld === 'port') {
+        switchWorld('port')
+      } else if (stop.drawerView) {
+        openDrawer(stop.drawerView, stop)
+      }
+    },
+    onGameOver: (summary) => showCrashModal(summary),
+    onHudUpdate: (hud: HighwayHudSnapshot) => {
+      hudSpeed.textContent = String(hud.speedKmh)
+      hudSpeed.classList.toggle('is-boost', hud.boosting)
+      hudScore.textContent = hud.score.toLocaleString('en-US')
 
-    hudNextKicker.textContent = `NEXT DEPOT · ${hud.nextStopDistance}M · ${hud.deliveredCount}/9 DELIVERED`
-    hudNextName.textContent = `${hud.nextStop.index} · ${hud.nextStop.title}`
+      if (hud.combo > 1) {
+        hudCombo.style.display = 'inline-block'
+        hudCombo.textContent = `×${hud.combo}`
+      } else {
+        hudCombo.style.display = 'none'
+      }
 
-    btnAutopilot.classList.toggle('is-active', hud.autopilot)
-    btnAutopilot.textContent = hud.autopilot ? 'AUTO: ON' : 'AUTO-PILOT'
-    btnMute.textContent = hud.muted ? 'SFX OFF' : 'SFX ON'
+      hudNextKicker.textContent = `NEXT EXIT · ${hud.nextStopDistance}M · ${hud.deliveredCount}/${HIGHWAY_STOPS.length} VISITED`
+      hudNextName.textContent = `${hud.nextStop.index} · ${hud.nextStop.title}`
 
-    const pills = routeBar.querySelectorAll<HTMLButtonElement>('[data-stop-id]')
-    for (const pill of pills) {
-      const id = pill.dataset.stopId ?? ''
-      pill.classList.toggle('is-delivered', hud.deliveredIds.includes(id))
-      pill.classList.toggle('is-next', id === hud.nextStop.id)
-    }
+      btnAutopilot.classList.toggle('is-active', hud.autopilot)
+      btnAutopilot.textContent = hud.autopilot ? 'AUTO: ON' : 'AUTO-PILOT'
+      btnMute.textContent = hud.muted ? 'SFX OFF' : 'SFX ON'
 
-    if (hud.mode === 'driving' && hud.nearestStop) {
-      dockPrompt.classList.add('is-visible')
-      dockTitle.textContent = `EXIT ${hud.nearestStop.index} · ${hud.nearestStop.title.toUpperCase()}`
-    } else {
-      dockPrompt.classList.remove('is-visible')
-    }
-  },
-})
+      const pills = highwayRouteBar.querySelectorAll<HTMLButtonElement>('[data-stop-id]')
+      for (const pill of pills) {
+        const id = pill.dataset.stopId ?? ''
+        pill.classList.toggle('is-delivered', hud.deliveredIds.includes(id))
+        pill.classList.toggle('is-next', id === hud.nextStop.id)
+      }
 
-routeBar.addEventListener('click', (e) => {
+      if (hud.mode === 'driving' && hud.nearestStop) {
+        dockPrompt.classList.add('is-visible')
+        dockTitle.textContent = `EXIT ${hud.nearestStop.index} · ${hud.nearestStop.title.toUpperCase()}`
+      } else {
+        dockPrompt.classList.remove('is-visible')
+      }
+    },
+  })
+
+  portWorld = new ProjectsPortWorld(portMount, assets, {
+    onEventToast: (text, tone) => showToast(text, tone),
+    onProjectDelivered: (project) => {
+      openDrawer({ kind: 'project', slug: project.slug }, undefined, project)
+    },
+    onHudUpdate: (hud: PortHudSnapshot) => {
+      portDeliveredVal.textContent = `${hud.deliveredCount} / ${hud.totalProjects} DELIVERED`
+      if (hud.carryingPackage) {
+        portCarryKicker.textContent = '📦 CARRYING PROJECT PACKAGE'
+        portCarryName.textContent = 'Walk onto any glowing Pier Pad (or select a pier above) to deliver'
+      } else {
+        portCarryKicker.textContent = '🚛 RETURN TO DISPATCH TRUCK'
+        portCarryName.textContent = 'Walk to your parked semi-truck to pick up another cargo crate'
+      }
+
+      if (hud.nearestProject) {
+        portPrompt.classList.add('is-visible')
+        portPromptTitle.textContent = `PIER ${hud.nearestProject.index} · ${hud.nearestProject.name.toUpperCase()}`
+      } else {
+        portPrompt.classList.remove('is-visible')
+      }
+    },
+  })
+
+  loader.classList.add('is-hidden')
+  showToast('GOLDEN-HOUR HIGHWAY READY · TAKE EXITS 01-04 OR ENTER PROJECTS PORT!', 'gold')
+
+  void fetchEcosystemTelemetry().then((data) => {
+    if (!data) return
+    telemetry = data
+    highwayGame.applyTelemetry(data)
+    portWorld.applyTelemetry(data)
+    const count = Object.keys(data.services).length
+    const ok = Object.values(data.services).filter((s) => s.status === 'operational').length
+    statusText.textContent = `${ok}/${count} systems operational`
+    statusDot.style.background = ok === count ? '#22c55e' : '#f59e0b'
+  })
+}
+
+// World 1 Route Bar clicks
+highwayRouteBar.addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-stop-id]')
   if (!btn?.dataset.stopId) return
+  const stop = HIGHWAY_STOPS.find((s) => s.id === btn.dataset.stopId)
+  if (!stop) return
   hideCrashModal()
   if (drawerSheet.classList.contains('is-open')) {
     drawerSheet.classList.remove('is-open')
     drawerBackdrop.classList.remove('is-open')
   }
-  game.fastForwardToStop(btn.dataset.stopId)
+  // Clicking Projects Port pill enters World 2 immediately!
+  if (stop.opensWorld === 'port') {
+    switchWorld('port')
+    return
+  }
+  highwayGame.fastForwardToStop(stop.id)
 })
 
+// World 2 Navigation
+document.getElementById('btn-back-to-highway-world')!.addEventListener('click', () => {
+  switchWorld('highway')
+})
+
+portSelect.addEventListener('change', () => {
+  if (!portSelect.value) return
+  portWorld.walkToAndDeliverProject(portSelect.value)
+  portSelect.value = ''
+})
+
+document.getElementById('btn-port-directory')!.addEventListener('click', () => {
+  openDrawer({ kind: 'projects-all' })
+})
+
+document.getElementById('btn-port-deliver')!.addEventListener('click', () => {
+  portWorld.interactNearest()
+})
+
+// Shared Brand & Crash Controls
 document.getElementById('btn-cv')!.addEventListener('click', () => {
   openDrawer({ kind: 'about' }, HIGHWAY_STOPS[0])
 })
 
 document.getElementById('btn-manifest')!.addEventListener('click', () => {
-  openDrawer({ kind: 'projects-all' })
+  if (activeWorld === 'highway') {
+    switchWorld('port')
+  } else {
+    openDrawer({ kind: 'projects-all' })
+  }
 })
 
 document.getElementById('btn-retry-run')!.addEventListener('click', () => {
   hideCrashModal()
-  game.retryRun()
+  highwayGame.retryRun()
 })
 
-document.getElementById('btn-crash-cv')!.addEventListener('click', () => {
-  openDrawer({ kind: 'about' }, HIGHWAY_STOPS[0])
+document.getElementById('btn-crash-port')!.addEventListener('click', () => {
+  switchWorld('port')
 })
 
-btnAutopilot.addEventListener('click', () => {
-  game.toggleAutopilot()
-})
-
-btnMute.addEventListener('click', () => {
-  game.toggleMute()
-})
-
-btnDockNow.addEventListener('click', () => {
-  game.dockNearestStop()
-})
+btnAutopilot.addEventListener('click', () => highwayGame.toggleAutopilot())
+btnMute.addEventListener('click', () => highwayGame.toggleMute())
+document.getElementById('btn-dock-now')!.addEventListener('click', () => highwayGame.dockNearestStop())
 
 drawerBackdrop.addEventListener('click', closeDrawer)
 
@@ -313,60 +512,76 @@ drawerSheet.addEventListener('click', (e) => {
     closeDrawer()
     return
   }
+  if (target.closest('[data-enter-port]')) {
+    switchWorld('port')
+    return
+  }
   const openAttr = target.closest<HTMLElement>('[data-open-drawer]')?.dataset.openDrawer
   if (openAttr === 'about' || openAttr === 'experience' || openAttr === 'skills' || openAttr === 'projects-all') {
-    openDrawer({ kind: openAttr }, activeStop ?? undefined)
+    openDrawer({ kind: openAttr })
     return
   }
   const jumpStop = target.closest<HTMLElement>('[data-jump-stop]')?.dataset.jumpStop
   if (jumpStop) {
+    const stop = HIGHWAY_STOPS.find((s) => s.id === jumpStop)
     drawerSheet.classList.remove('is-open')
     drawerBackdrop.classList.remove('is-open')
-    game.fastForwardToStop(jumpStop)
+    if (stop?.opensWorld === 'port') {
+      switchWorld('port')
+    } else if (stop) {
+      highwayGame.fastForwardToStop(stop.id)
+    }
+    return
+  }
+  const deliverSlug = target.closest<HTMLElement>('[data-deliver-project]')?.dataset.deliverProject
+  if (deliverSlug) {
+    drawerSheet.classList.remove('is-open')
+    drawerBackdrop.classList.remove('is-open')
+    if (activeWorld !== 'port') {
+      switchWorld('port', deliverSlug)
+    } else {
+      portWorld.walkToAndDeliverProject(deliverSlug)
+    }
   }
 })
 
 window.addEventListener('keydown', (e) => {
   if (e.code === 'Escape' && drawerSheet.classList.contains('is-open')) {
     closeDrawer()
-  } else if (isCrashed && (e.code === 'KeyR' || e.code === 'Space' || e.code === 'Enter')) {
+  } else if (isCrashed && activeWorld === 'highway' && (e.code === 'KeyR' || e.code === 'Space' || e.code === 'Enter')) {
     e.preventDefault()
     hideCrashModal()
-    game.retryRun()
+    highwayGame.retryRun()
   }
 })
 
-// Mobile touch controls
+// Mobile touch controls (World 1)
 let touchSteer = 0
 let touchBoost = false
-const syncTouch = () => game.setTouchInput(touchSteer, touchBoost, false)
+const syncTouch = () => highwayGame?.setTouchInput(touchSteer, touchBoost, false)
 
 const bindHold = (id: string, onDown: () => void, onUp: () => void) => {
   const el = document.getElementById(id)!
   el.addEventListener('pointerdown', (e) => {
     e.preventDefault()
     onDown()
-    syncTouch()
   })
-  const release = () => {
-    onUp()
-    syncTouch()
-  }
-  el.addEventListener('pointerup', release)
-  el.addEventListener('pointerleave', release)
-  el.addEventListener('pointercancel', release)
+  el.addEventListener('pointerup', onUp)
+  el.addEventListener('pointerleave', onUp)
+  el.addEventListener('pointercancel', onUp)
 }
 
-bindHold('touch-left', () => (touchSteer = -1), () => (touchSteer = 0))
-bindHold('touch-right', () => (touchSteer = 1), () => (touchSteer = 0))
-bindHold('touch-boost', () => (touchBoost = true), () => (touchBoost = false))
+bindHold('touch-left', () => { touchSteer = -1; syncTouch() }, () => { touchSteer = 0; syncTouch() })
+bindHold('touch-right', () => { touchSteer = 1; syncTouch() }, () => { touchSteer = 0; syncTouch() })
+bindHold('touch-boost', () => { touchBoost = true; syncTouch() }, () => { touchBoost = false; syncTouch() })
 
-void fetchEcosystemTelemetry().then((data) => {
-  if (!data) return
-  telemetry = data
-  game.applyTelemetry(data)
-  const count = Object.keys(data.services).length
-  const ok = Object.values(data.services).filter((s) => s.status === 'operational').length
-  statusText.textContent = `${ok}/${count} systems operational`
-  statusDot.style.background = ok === count ? '#22c55e' : '#f59e0b'
-})
+// Mobile touch controls (World 2)
+let pmx = 0
+let pmz = 0
+const syncPortTouch = () => portWorld?.setTouchMove(pmx, pmz)
+bindHold('ptouch-left', () => { pmx = -1; syncPortTouch() }, () => { pmx = 0; syncPortTouch() })
+bindHold('ptouch-right', () => { pmx = 1; syncPortTouch() }, () => { pmx = 0; syncPortTouch() })
+bindHold('ptouch-up', () => { pmz = -1; syncPortTouch() }, () => { pmz = 0; syncPortTouch() })
+bindHold('ptouch-down', () => { pmz = 1; syncPortTouch() }, () => { pmz = 0; syncPortTouch() })
+
+void bootstrapApp()
