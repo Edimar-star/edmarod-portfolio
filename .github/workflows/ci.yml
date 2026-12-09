@@ -19,8 +19,12 @@ jobs:
         run: |
           npm run build
           test -f dist/index.html
+          test -f dist/favicon.svg
           test -f dist/models/cars/truck-flat.glb
+          test -f dist/models/cars/box.glb
           test -f dist/models/cars/Textures/colormap.png
           test -f dist/models/industrial/shipping-container-a.glb
           test -f dist/models/industrial/Textures/colormap.png
           test -f dist/models/roads/Textures/colormap.png
+          test -f dist/models/characters/character-a.glb
+          test -f dist/models/characters/Textures/texture-a.png

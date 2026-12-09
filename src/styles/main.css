@@ -57,6 +57,60 @@ body,
   height: 100%;
 }
 
+.is-hidden-world {
+  opacity: 0;
+  pointer-events: none;
+  visibility: hidden;
+}
+
+.is-hidden-ui {
+  display: none !important;
+}
+
+.world-fade {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: #1a1222;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.24s ease;
+}
+
+.world-fade.is-active {
+  opacity: 1;
+}
+
+.route-pill.is-port-pill {
+  background: rgba(16, 185, 129, 0.22);
+  border-color: rgba(16, 185, 129, 0.65);
+  color: #a7f3d0;
+}
+
+.route-pill.is-port-back {
+  background: rgba(245, 158, 11, 0.24);
+  border-color: rgba(245, 158, 11, 0.65);
+  color: #fef3c7;
+}
+
+.port-select {
+  appearance: none;
+  background: rgba(255, 245, 230, 0.1);
+  border: 1px solid rgba(255, 206, 148, 0.34);
+  color: var(--sunset-cream);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 12px;
+  border-radius: 9px;
+  cursor: pointer;
+}
+
+.port-select option {
+  background: #1a1222;
+  color: #fff5e6;
+}
+
 /* ==================== LOADING OVERLAY ==================== */
 .loader-screen {
   position: fixed;

@@ -21,11 +21,17 @@ export type DrawerView =
   | { kind: 'projects-all' }
   | { kind: 'project'; slug: string }
 
+export interface DrawerFooterOpts {
+  backLabel: string
+  nextActionLabel?: string
+  nextStopId?: string
+  nextProjectSlug?: string
+}
+
 export function renderDrawer(
   view: DrawerView,
   telemetry: EcosystemTelemetry | null,
-  nextStopId?: string,
-  nextStopLabel?: string,
+  footer: DrawerFooterOpts,
 ): string {
   let content: string
   switch (view.kind) {
@@ -48,15 +54,17 @@ export function renderDrawer(
     }
   }
 
-  const nextBtn =
-    nextStopId && nextStopLabel
-      ? `<button type="button" class="btn btn-coral" data-jump-stop="${esc(nextStopId)}">Next Depot: ${esc(nextStopLabel)} →</button>`
-      : ''
+  let nextBtn = ''
+  if (footer.nextStopId && footer.nextActionLabel) {
+    nextBtn = `<button type="button" class="btn btn-coral" data-jump-stop="${esc(footer.nextStopId)}">${esc(footer.nextActionLabel)}</button>`
+  } else if (footer.nextProjectSlug && footer.nextActionLabel) {
+    nextBtn = `<button type="button" class="btn btn-coral" data-deliver-project="${esc(footer.nextProjectSlug)}">${esc(footer.nextActionLabel)}</button>`
+  }
 
   return `
     ${content}
     <div class="drawer-foot">
-      <button type="button" class="btn btn-ink" data-close-drawer>← Back to Highway</button>
+      <button type="button" class="btn btn-ink" data-close-drawer>${esc(footer.backLabel)}</button>
       ${nextBtn}
     </div>
   `
@@ -67,7 +75,7 @@ function renderAboutDrawer(): string {
   return `
     <div class="drawer-head">
       <div>
-        <div class="kicker">DEPOT 01 · HQ · ABOUT ME</div>
+        <div class="kicker">EXIT 01 · HQ · ABOUT ME</div>
         <h2>${esc(PROFILE.fullName)}</h2>
         <div class="meta-line">${esc(PROFILE.location)} · ${esc(PROFILE.languages.join(' · '))}</div>
       </div>
@@ -107,7 +115,7 @@ function renderAboutDrawer(): string {
 
       <div class="btn-row">
         <button type="button" class="btn btn-ink" data-open-drawer="experience">Experience Timeline →</button>
-        <button type="button" class="btn btn-paper" data-open-drawer="projects-all">Browse All 6 Live Systems</button>
+        <button type="button" class="btn btn-coral" data-enter-port>Enter Projects Cargo Port 📦</button>
       </div>
     </div>
   `
@@ -117,7 +125,7 @@ function renderExperienceDrawer(): string {
   return `
     <div class="drawer-head">
       <div>
-        <div class="kicker">DEPOT 02 · CAREER TIMELINE</div>
+        <div class="kicker">EXIT 02 · CAREER TIMELINE</div>
         <h2>Professional Experience</h2>
         <div class="meta-line">Enterprise ERP · Fintech Integrations · Cloud Data/ML · Web Marketplaces</div>
       </div>
@@ -158,7 +166,7 @@ function renderSkillsDrawer(): string {
   return `
     <div class="drawer-head">
       <div>
-        <div class="kicker">DEPOT 03 · TECHNICAL STACK &amp; CREDENTIALS</div>
+        <div class="kicker">EXIT 03 · TECHNICAL STACK &amp; CREDENTIALS</div>
         <h2>Skills, Cloud &amp; Education</h2>
         <div class="meta-line">${esc(ed.institution)} · ${esc(PROFILE.languages.join(' · '))}</div>
       </div>
@@ -196,9 +204,9 @@ function renderAllProjectsDrawer(telemetry: EcosystemTelemetry | null): string {
   return `
     <div class="drawer-head">
       <div>
-        <div class="kicker">EDMAROD FREIGHT MANIFEST · 6 LIVE SYSTEMS</div>
-        <h2>Production Ecosystem on edmarod.com</h2>
-        <div class="meta-line">Click Fast-Forward to drive into any depot &amp; unload its container, or launch live</div>
+        <div class="kicker">CARGO PORT MANIFEST · ${PROJECTS.length} LIVE SYSTEMS</div>
+        <h2>Projects Directory on edmarod.com</h2>
+        <div class="meta-line">Send the 3D courier to deliver any project crate or open the live system directly</div>
       </div>
       <button type="button" class="drawer-close" data-close-drawer aria-label="Close">✕</button>
     </div>
@@ -210,7 +218,7 @@ function renderAllProjectsDrawer(telemetry: EcosystemTelemetry | null): string {
         return `
         <article class="editorial-card" style="border-top:3px solid ${esc(p.accentHex)};">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-            <span class="kicker" style="color:${esc(p.accentHex)};margin:0;">PROJECT ${esc(p.index)}</span>
+            <span class="kicker" style="color:${esc(p.accentHex)};margin:0;">PIER ${esc(p.index)}</span>
             <span class="meta-line" style="margin:0;color:${color};font-weight:700;">● ${esc(ms)}</span>
           </div>
           <h3 style="margin-top:4px;">${esc(p.name)}</h3>
@@ -220,7 +228,7 @@ function renderAllProjectsDrawer(telemetry: EcosystemTelemetry | null): string {
           </div>
           <div class="btn-row">
             <a class="btn btn-coral" href="${esc(p.liveUrl)}" target="_blank" rel="noopener noreferrer">Launch Live ↗</a>
-            <button type="button" class="btn btn-ink" data-jump-stop="${esc(p.slug)}">Drive to Depot &amp; Unload 🚛</button>
+            <button type="button" class="btn btn-ink" data-deliver-project="${esc(p.slug)}">Deliver Crate to Pier 📦</button>
             <a class="btn btn-paper" href="${esc(p.repoUrl)}" target="_blank" rel="noopener noreferrer">GitHub</a>
           </div>
         </article>
@@ -257,7 +265,7 @@ function renderSingleProjectDrawer(project: Project, telemetry: EcosystemTelemet
   return `
     <div class="drawer-head">
       <div>
-        <div class="kicker" style="color:${esc(project.accentHex)};">UNLOADED CONTAINER · PROJECT ${esc(project.index)} · ${esc(project.phase)}</div>
+        <div class="kicker" style="color:${esc(project.accentHex)};">DELIVERED PACKAGE · PIER ${esc(project.index)} · ${esc(project.phase)}</div>
         <h2>${esc(project.name)}</h2>
         <div class="meta-line" style="color:${color};font-weight:700;">● ${esc(label)} · ${esc(latency)} · ${esc(uptime)}</div>
       </div>

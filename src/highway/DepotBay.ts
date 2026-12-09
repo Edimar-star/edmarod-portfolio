@@ -3,15 +3,21 @@ import type { AssetLibrary, ModelKey } from './AssetLibrary'
 import type { HighwayStop } from './stops'
 import { createDepotPadTexture, createHighwaySignTexture } from './textures'
 
-export const DEPOT_BAY_X = 12.2
-const PAD_DROP_X = 19.2
+/**
+ * Off-ramp bay centerline moved cleanly outward to x = 16.0 so the truck curves
+ * smoothly onto the dedicated exit ramp BEFORE passing between the gantry legs
+ * (legs sit cleanly outside at x = 12.2 and x = 27.2 — ZERO pillar clipping!).
+ */
+export const DEPOT_BAY_X = 16.0
+const PAD_DROP_X = 23.2
+const CRANE_LEFT_X = 12.2
+const CRANE_RIGHT_X = 27.2
 
-interface UnloadAnim {
+interface CraneAnim {
+  kind: 'unload' | 'reload'
   container: THREE.Group
   elapsed: number
   duration: number
-  startLocalX: number
-  startLocalY: number
   onComplete: () => void
 }
 
@@ -24,7 +30,6 @@ function createDepotTotemTexture(index: string, shortLabel: string, subtitle: st
   ctx.fillStyle = '#181322'
   ctx.fillRect(0, 0, 512, 1024)
 
-  // Vibrant colored top accent header
   ctx.fillStyle = accentHex
   ctx.fillRect(0, 0, 512, 230)
 
@@ -33,18 +38,16 @@ function createDepotTotemTexture(index: string, shortLabel: string, subtitle: st
   ctx.font = '800 96px "JetBrains Mono", monospace'
   ctx.fillText(index, 256, 130)
   ctx.font = '800 32px "JetBrains Mono", monospace'
-  ctx.fillText('FREIGHT DEPOT', 256, 192)
+  ctx.fillText('FREIGHT EXIT', 256, 192)
 
-  // Glowing accent border
   ctx.strokeStyle = accentHex
   ctx.lineWidth = 14
   ctx.strokeRect(18, 252, 476, 750)
 
   ctx.fillStyle = '#ffffff'
-  ctx.font = '800 58px "Plus Jakarta Sans", system-ui, sans-serif'
+  ctx.font = '800 54px "Plus Jakarta Sans", system-ui, sans-serif'
   ctx.fillText(shortLabel.toUpperCase(), 256, 430)
 
-  // Wrap subtitle cleanly across 2-3 lines
   ctx.fillStyle = '#fde68a'
   ctx.font = '600 28px "Plus Jakarta Sans", system-ui, sans-serif'
   const words = subtitle.split(' ')
@@ -62,17 +65,72 @@ function createDepotTotemTexture(index: string, shortLabel: string, subtitle: st
   }
   if (line) ctx.fillText(line, 256, y)
 
-  // Bottom bay prompt badge
   ctx.fillStyle = accentHex
   ctx.fillRect(54, 830, 404, 96)
   ctx.fillStyle = '#14101c'
   ctx.font = '800 30px "JetBrains Mono", monospace'
-  ctx.fillText('UNLOAD ZONE · [E]', 256, 890)
+  ctx.fillText('EXIT OFF-RAMP · [E]', 256, 890)
 
   const tex = new THREE.CanvasTexture(canvas)
   tex.colorSpace = THREE.SRGBColorSpace
   tex.anisotropy = 4
   return tex
+}
+
+function createOffRampRoadMesh(accentHex: string): THREE.Group {
+  const g = new THREE.Group()
+  const asphaltMat = new THREE.MeshStandardMaterial({ color: '#332e3d', roughness: 0.84 })
+  const stripeMat = new THREE.MeshBasicMaterial({ color: accentHex })
+
+  // Smooth segmented S-curve entry off-ramp (z: +62 -> +22, x: +8.2 -> +16.0)
+  // AND smooth exit on-ramp (z: -22 -> -62, x: +16.0 -> +8.2)
+  const segs = 10
+  for (const dir of [1, -1]) {
+    for (let i = 0; i < segs; i++) {
+      const t0 = i / segs
+      const t1 = (i + 1) / segs
+      const ease = (t: number) => t * t * (3 - 2 * t)
+      const x0 = THREE.MathUtils.lerp(8.2, DEPOT_BAY_X, ease(t0))
+      const x1 = THREE.MathUtils.lerp(8.2, DEPOT_BAY_X, ease(t1))
+      const z0 = dir * THREE.MathUtils.lerp(62, 22, t0)
+      const z1 = dir * THREE.MathUtils.lerp(62, 22, t1)
+
+      const dx = x1 - x0
+      const dz = z1 - z0
+      const len = Math.hypot(dx, dz) + 0.55
+      const seg = new THREE.Mesh(new THREE.BoxGeometry(6.6, 0.14, len), asphaltMat)
+      seg.position.set((x0 + x1) / 2, -0.04, (z0 + z1) / 2)
+      seg.rotation.y = Math.atan2(dx, dz)
+      seg.receiveShadow = true
+      g.add(seg)
+
+      // Golden directional chevron stripe along entry ramp centerline
+      if (dir === 1 && i % 2 === 0) {
+        const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.45, 2.2), stripeMat)
+        dash.rotation.x = -Math.PI / 2
+        dash.rotation.z = -Math.atan2(dx, dz)
+        dash.position.set((x0 + x1) / 2, 0.045, (z0 + z1) / 2)
+        g.add(dash)
+      }
+    }
+  }
+
+  // Straight paved off-ramp bay corridor (z: -24 -> +24, centered at x = 16.0)
+  const straightBay = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.14, 48), asphaltMat)
+  straightBay.position.set(DEPOT_BAY_X, -0.04, 0)
+  straightBay.receiveShadow = true
+  g.add(straightBay)
+
+  // Industrial yard concrete apron cleanly behind the off-ramp (x = 19.6 -> 42)
+  const yardApron = new THREE.Mesh(
+    new THREE.BoxGeometry(23, 0.14, 56),
+    new THREE.MeshStandardMaterial({ color: '#453d4b', roughness: 0.88 }),
+  )
+  yardApron.position.set(30.8, -0.05, 0)
+  yardApron.receiveShadow = true
+  g.add(yardApron)
+
+  return g
 }
 
 export class DepotBay {
@@ -87,50 +145,36 @@ export class DepotBay {
   private readonly bayGlowMat: THREE.MeshBasicMaterial
   private readonly deliveredAnchor = new THREE.Group()
 
-  private unloadAnim: UnloadAnim | null = null
+  private craneAnim: CraneAnim | null = null
   delivered = false
 
   constructor(stop: HighwayStop, assets: AssetLibrary) {
     this.stop = stop
     this.group.position.set(0, 0, stop.z)
 
-    // 1. Concrete pull-in bay apron + tapered entry/exit ramps on the right side (+X)
-    const apronMat = new THREE.MeshStandardMaterial({
-      color: '#3f3846',
-      roughness: 0.86,
-    })
-    const apron = new THREE.Mesh(new THREE.BoxGeometry(30, 0.14, 60), apronMat)
-    apron.position.set(23.2, -0.05, 0)
-    apron.receiveShadow = true
-    this.group.add(apron)
+    // 1. Dedicated Curved Entry Off-Ramp + Straight Bay + Exit On-Ramp
+    this.group.add(createOffRampRoadMesh(stop.accentHex))
 
-    for (const sign of [1, -1]) {
-      const ramp = new THREE.Mesh(new THREE.BoxGeometry(8.2, 0.12, 18), apronMat)
-      ramp.position.set(11.6, -0.05, sign * 36)
-      ramp.rotation.y = sign * -0.32
-      ramp.receiveShadow = true
-      this.group.add(ramp)
-    }
-
-    // Colored architectural perimeter curb around the depot yard
     const accentGlowMat = new THREE.MeshStandardMaterial({
       color: stop.accentHex,
       emissive: stop.accentHex,
       emissiveIntensity: 0.65,
       roughness: 0.35,
     })
-    const backCurb = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.55, 58), accentGlowMat)
-    backCurb.position.set(37.8, 0.28, 0)
+
+    // Colored architectural perimeter curb behind the depot yard
+    const backCurb = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.55, 56), accentGlowMat)
+    backCurb.position.set(42.0, 0.28, 0)
     this.group.add(backCurb)
 
-    // 2. Hazard-striped Pull-In Bay Pad right under the crane
+    // 2. Hazard-striped Pull-In Bay Pad right under the gantry crane (x = 16.0)
     const padTex = createDepotPadTexture(stop.index, stop.shortLabel, stop.accentHex)
     const pad = new THREE.Mesh(
       new THREE.PlaneGeometry(5.6, 15.5),
       new THREE.MeshStandardMaterial({ map: padTex, roughness: 0.76 }),
     )
     pad.rotation.x = -Math.PI / 2
-    pad.position.set(DEPOT_BAY_X, 0.035, 0)
+    pad.position.set(DEPOT_BAY_X, 0.04, 0)
     pad.receiveShadow = true
     this.group.add(pad)
 
@@ -140,12 +184,12 @@ export class DepotBay {
       opacity: 0.38,
       side: THREE.DoubleSide,
     })
-    const bayStrip = new THREE.Mesh(new THREE.PlaneGeometry(0.52, 18), this.bayGlowMat)
+    const bayStrip = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 22), this.bayGlowMat)
     bayStrip.rotation.x = -Math.PI / 2
-    bayStrip.position.set(9.0, 0.04, 0)
+    bayStrip.position.set(12.9, 0.045, 0)
     this.group.add(bayStrip)
 
-    // 3. Illuminated Vertical Depot Totem Pylon (signature color landmark!)
+    // 3. Illuminated Vertical Depot Totem Pylon safely off to the side of the off-ramp
     const totemTex = createDepotTotemTexture(stop.index, stop.shortLabel, stop.subtitle, stop.accentHex)
     const totemDark = new THREE.MeshStandardMaterial({ color: '#211b2c', roughness: 0.45, metalness: 0.35 })
     const totemFace = new THREE.MeshStandardMaterial({
@@ -158,18 +202,18 @@ export class DepotBay {
       new THREE.BoxGeometry(3.4, 7.6, 0.7),
       [totemDark, totemDark, accentGlowMat, totemDark, totemFace, totemFace],
     )
-    totem.position.set(16.8, 4.9, 13.5)
+    totem.position.set(22.5, 4.9, 17.5)
     totem.rotation.y = -0.35
     totem.castShadow = true
     this.group.add(totem)
 
     const totemBase = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.2, 1.1), totemDark)
-    totemBase.position.set(16.8, 0.6, 13.5)
+    totemBase.position.set(22.5, 0.6, 17.5)
     totemBase.rotation.y = -0.35
     totemBase.castShadow = true
     this.group.add(totemBase)
 
-    // 4. Container Drop Landing Pad (where gantry crane deposits the unloaded container!)
+    // 4. Container Drop Landing Pad (x = 23.2)
     const dropPad = new THREE.Mesh(
       new THREE.BoxGeometry(4.6, 0.18, 8.4),
       new THREE.MeshStandardMaterial({ color: '#241e2e', roughness: 0.72 }),
@@ -178,7 +222,6 @@ export class DepotBay {
     dropPad.receiveShadow = true
     this.group.add(dropPad)
 
-    // Accent border bars around landing pad
     const dropBorder = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.08, 8.6), accentGlowMat)
     dropBorder.position.set(PAD_DROP_X, 0.04, 0)
     this.group.add(dropBorder)
@@ -186,7 +229,7 @@ export class DepotBay {
     this.deliveredAnchor.position.set(PAD_DROP_X, 0.15, 0)
     this.group.add(this.deliveredAnchor)
 
-    // 5. Color-Coded Industrial Steel Gantry Crane
+    // 5. Color-Coded Industrial Steel Gantry Crane straddling OUTSIDE the bay (x=12.2 to x=27.2)
     const craneAccent = new THREE.MeshStandardMaterial({
       color: stop.accentHex,
       roughness: 0.38,
@@ -197,34 +240,33 @@ export class DepotBay {
       roughness: 0.52,
       metalness: 0.45,
     })
-    const craneHeight = 8.8
-    const legSpanX = [9.2, 22.4]
-    const legSpanZ = [-4.2, 4.2]
+    const craneHeight = 9.0
+    const legSpanX = [CRANE_LEFT_X, CRANE_RIGHT_X]
+    const legSpanZ = [-4.8, 4.8]
 
     for (const lx of legSpanX) {
       for (const lz of legSpanZ) {
-        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.5, craneHeight, 0.5), craneAccent)
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.52, craneHeight, 0.52), craneAccent)
         leg.position.set(lx, craneHeight / 2, lz)
         leg.castShadow = true
         leg.receiveShadow = true
         this.group.add(leg)
       }
-      const sideBeam = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.48, 8.9), craneDark)
+      const sideBeam = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.48, 10.1), craneDark)
       sideBeam.position.set(lx, craneHeight - 0.2, 0)
       sideBeam.castShadow = true
       this.group.add(sideBeam)
     }
 
-    for (const gz of [-2.4, 2.4]) {
-      const girder = new THREE.Mesh(new THREE.BoxGeometry(14.6, 0.7, 0.48), craneAccent)
-      girder.position.set(15.8, craneHeight + 0.25, gz)
+    for (const gz of [-2.5, 2.5]) {
+      const girder = new THREE.Mesh(new THREE.BoxGeometry(16.0, 0.7, 0.48), craneAccent)
+      girder.position.set((CRANE_LEFT_X + CRANE_RIGHT_X) / 2, craneHeight + 0.25, gz)
       girder.castShadow = true
       this.group.add(girder)
     }
 
-    // Warm overhead depot worklight illuminating the bay & buildings!
-    const bayLight = new THREE.PointLight('#ffd699', 16, 26, 1.5)
-    bayLight.position.set(16.5, 7.4, 0)
+    const bayLight = new THREE.PointLight('#ffd699', 18, 28, 1.5)
+    bayLight.position.set(19.5, 7.6, 0)
     this.group.add(bayLight)
 
     // Sliding trolley + telescoping cables + magnetic spreader
@@ -249,38 +291,36 @@ export class DepotBay {
     this.group.add(this.trolley)
     this.setSpreaderDrop(1.6)
 
-    // 6. Real Full-Color Kenney Industrial Buildings (with Textures/colormap.png) + Accent Roof Fascia
-    const mainBldg = assets.clone(stop.buildingModel as ModelKey, { targetHeight: 7.6 })
-    mainBldg.position.set(29.8, 0, -4.5)
+    // 6. Full-Color Kenney Industrial Warehouses & Yard Containers cleanly behind the crane (x = 34+)
+    const mainBldg = assets.clone(stop.buildingModel as ModelKey, { targetHeight: 7.8 })
+    mainBldg.position.set(34.5, 0, -4.5)
     mainBldg.rotation.y = -Math.PI / 2
     this.group.add(mainBldg)
 
-    // Glowing architectural accent banner on the main warehouse facade
     const fascia = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.65, 9.5), accentGlowMat)
-    fascia.position.set(25.4, 6.8, -4.5)
+    fascia.position.set(30.1, 6.9, -4.5)
     this.group.add(fascia)
 
-    const secBldg = assets.clone(stop.secondaryBuildingModel as ModelKey, { targetHeight: 5.6 })
-    secBldg.position.set(29.8, 0, 11.5)
+    const secBldg = assets.clone(stop.secondaryBuildingModel as ModelKey, { targetHeight: 5.8 })
+    secBldg.position.set(34.5, 0, 12.0)
     secBldg.rotation.y = -Math.PI / 2
     this.group.add(secBldg)
 
     if (stop.propModel) {
       const prop = assets.clone(stop.propModel as ModelKey, {
-        targetHeight: stop.propModel === 'water-tower' ? 11.8 : 4.4,
+        targetHeight: stop.propModel === 'water-tower' ? 12.0 : 4.4,
       })
-      prop.position.set(27.8, 0, -17.5)
+      prop.position.set(32.5, 0, -18.0)
       this.group.add(prop)
     }
 
-    // Colorful stacked maritime shipping containers in the depot yard
-    const yardPalette = [stop.accentHex, '#0ea5e9', '#ef4444', '#10b981']
+    const yardPalette = [stop.accentHex, '#0ea5e9', '#ef4444']
     const bgC1 = assets.clone('shipping-container-b', {
       targetLength: 5.8,
       tintHex: yardPalette[0],
       tintStrength: 0.48,
     })
-    bgC1.position.set(19.5, 0, -15.5)
+    bgC1.position.set(24.0, 0, -16.0)
     bgC1.rotation.y = Math.PI / 2
     this.group.add(bgC1)
 
@@ -289,7 +329,7 @@ export class DepotBay {
       tintHex: yardPalette[1],
       tintStrength: 0.48,
     })
-    bgC1Top.position.set(19.5, 2.35, -15.5)
+    bgC1Top.position.set(24.0, 2.35, -16.0)
     bgC1Top.rotation.y = Math.PI / 2
     this.group.add(bgC1Top)
 
@@ -298,21 +338,21 @@ export class DepotBay {
       tintHex: yardPalette[2],
       tintStrength: 0.45,
     })
-    bgC2.position.set(20.5, 0, 19.2)
+    bgC2.position.set(26.0, 0, 21.0)
     bgC2.rotation.y = Math.PI / 2
     this.group.add(bgC2)
 
-    // Safety barriers separating highway shoulder from depot front
-    for (const bz of [-22, -16, 16, 22]) {
-      const barrier = assets.clone('construction-barrier', { targetHeight: 1.05 })
-      barrier.position.set(9.1, 0, bz)
+    // Safety divider island between main highway and straight bay (cleanly outside the entry/exit ramps!)
+    for (const bz of [-12, -6, 6, 12]) {
+      const barrier = assets.clone('construction-barrier', { targetHeight: 1.0 })
+      barrier.position.set(10.3, 0, bz)
       barrier.rotation.y = Math.PI / 2
       this.group.add(barrier)
     }
 
-    // 7. Overhead Highway Exit Gantry 44m BEFORE the depot
+    // 7. Overhead Highway Exit Gantry 58m BEFORE the depot (right where the exit ramp begins!)
     const gantryGroup = new THREE.Group()
-    gantryGroup.position.set(0, 0, 44)
+    gantryGroup.position.set(0, 0, 58)
 
     const portalMat = new THREE.MeshStandardMaterial({ color: '#393446', metalness: 0.55, roughness: 0.45 })
     for (const px of [-9.4, 9.4]) {
@@ -327,7 +367,7 @@ export class DepotBay {
     gantryGroup.add(crossTruss)
 
     const kenneySign = assets.clone('sign-highway-wide', { targetHeight: 4.5 })
-    kenneySign.position.set(11.4, 0, 1.5)
+    kenneySign.position.set(12.2, 0, 1.5)
     gantryGroup.add(kenneySign)
 
     const signTex = createHighwaySignTexture(stop.index, stop.title, stop.subtitle, stop.accentHex)
@@ -376,18 +416,20 @@ export class DepotBay {
     this.statusBeaconMat.emissive.set(hex)
   }
 
-  cancelActiveUnload(): void {
-    if (this.unloadAnim) {
-      this.group.remove(this.unloadAnim.container)
-      this.unloadAnim = null
+  cancelActiveCrane(): void {
+    if (this.craneAnim) {
+      this.group.remove(this.craneAnim.container)
+      this.craneAnim = null
     }
-    this.trolley.position.set(DEPOT_BAY_X, 8.8, 0.05)
+    this.trolley.position.set(DEPOT_BAY_X, 9.0, 0.05)
     this.setSpreaderDrop(1.6)
   }
 
+  /**
+   * Unloads container from truck trailer (DEPOT_BAY_X) onto depot pad (PAD_DROP_X).
+   */
   startUnload(container: THREE.Group, fast: boolean, onComplete: () => void): void {
-    // Prevent any duplicate container if triggered twice
-    this.cancelActiveUnload()
+    this.cancelActiveCrane()
     while (this.deliveredAnchor.children.length > 0) {
       this.deliveredAnchor.remove(this.deliveredAnchor.children[0])
     }
@@ -396,17 +438,47 @@ export class DepotBay {
     container.rotation.set(0, 0, 0)
     this.group.add(container)
 
-    this.trolley.position.x = DEPOT_BAY_X
-    this.trolley.position.z = 0.05
+    this.trolley.position.set(DEPOT_BAY_X, 9.0, 0.05)
     this.setSpreaderDrop(1.6)
 
-    this.unloadAnim = {
+    this.craneAnim = {
+      kind: 'unload',
       container,
       elapsed: 0,
-      duration: fast ? 1.35 : 2.1,
-      startLocalX: DEPOT_BAY_X,
-      startLocalY: 1.08,
+      duration: fast ? 1.3 : 1.95,
       onComplete,
+    }
+  }
+
+  /**
+   * Reverse crane animation when pressing "Back to Highway":
+   * Picks up the container from the depot pad (PAD_DROP_X), glides it smoothly back
+   * over the semi-truck flatbed (DEPOT_BAY_X), and lowers it cleanly onto the trailer!
+   */
+  startReload(nextContainer: THREE.Group, onComplete: (loadedMesh: THREE.Group) => void): void {
+    this.cancelActiveCrane()
+    // Remove previously parked container so it looks like the crane reloads fresh freight
+    while (this.deliveredAnchor.children.length > 0) {
+      this.deliveredAnchor.remove(this.deliveredAnchor.children[0])
+    }
+
+    nextContainer.position.set(PAD_DROP_X, 0.16, 0)
+    nextContainer.rotation.set(0, 0, 0)
+    this.group.add(nextContainer)
+
+    this.trolley.position.set(PAD_DROP_X, 9.0, 0)
+    this.setSpreaderDrop(1.8)
+
+    this.craneAnim = {
+      kind: 'reload',
+      container: nextContainer,
+      elapsed: 0,
+      duration: 1.25,
+      onComplete: () => {
+        this.group.remove(nextContainer)
+        this.setSpreaderDrop(1.4)
+        onComplete(nextContainer)
+      },
     }
   }
 
@@ -415,59 +487,84 @@ export class DepotBay {
       ? 0.18
       : 0.28 + Math.sin(elapsed * 3.8 + this.stop.z * 0.05) * 0.14
 
-    if (!this.unloadAnim) return
+    if (!this.craneAnim) return
 
-    const a = this.unloadAnim
+    const a = this.craneAnim
     a.elapsed += dt
     const t = Math.min(1, a.elapsed / a.duration)
 
-    const craneTopY = 8.8
+    const craneTopY = 9.0
     const containerHeight = 2.45
-    const latchDrop = craneTopY - (a.startLocalY + containerHeight)
+    const truckDeckDrop = craneTopY - (1.08 + containerHeight)
+    const padDrop = craneTopY - (0.16 + containerHeight)
     const carryDrop = 2.15
-    const landDrop = craneTopY - (0.16 + containerHeight)
-
     const ease = (u: number): number => u * u * (3 - 2 * u)
 
-    if (t < 0.24) {
-      const u = ease(t / 0.24)
-      this.trolley.position.x = a.startLocalX
-      this.setSpreaderDrop(THREE.MathUtils.lerp(1.6, latchDrop, u))
-    } else if (t < 0.5) {
-      const u = ease((t - 0.24) / 0.26)
-      const drop = THREE.MathUtils.lerp(latchDrop, carryDrop, u)
-      this.setSpreaderDrop(drop)
-      a.container.position.x = a.startLocalX
-      a.container.position.y = craneTopY - drop - containerHeight
-    } else if (t < 0.78) {
-      const u = ease((t - 0.5) / 0.28)
-      const x = THREE.MathUtils.lerp(a.startLocalX, PAD_DROP_X, u)
-      const z = THREE.MathUtils.lerp(0.05, 0, u)
-      this.trolley.position.x = x
-      this.trolley.position.z = z
-      this.setSpreaderDrop(carryDrop)
-      a.container.position.x = x
-      a.container.position.z = z
-      a.container.position.y = craneTopY - carryDrop - containerHeight
-    } else {
-      const u = ease((t - 0.78) / 0.22)
-      const drop = THREE.MathUtils.lerp(carryDrop, landDrop, u)
-      this.trolley.position.x = PAD_DROP_X
-      this.trolley.position.z = 0
-      this.setSpreaderDrop(drop)
-      a.container.position.x = PAD_DROP_X
-      a.container.position.z = 0
-      a.container.position.y = craneTopY - drop - containerHeight
-    }
+    if (a.kind === 'unload') {
+      if (t < 0.24) {
+        const u = ease(t / 0.24)
+        this.trolley.position.set(DEPOT_BAY_X, craneTopY, 0.05)
+        this.setSpreaderDrop(THREE.MathUtils.lerp(1.6, truckDeckDrop, u))
+      } else if (t < 0.5) {
+        const u = ease((t - 0.24) / 0.26)
+        const drop = THREE.MathUtils.lerp(truckDeckDrop, carryDrop, u)
+        this.setSpreaderDrop(drop)
+        a.container.position.set(DEPOT_BAY_X, craneTopY - drop - containerHeight, 0.05)
+      } else if (t < 0.78) {
+        const u = ease((t - 0.5) / 0.28)
+        const x = THREE.MathUtils.lerp(DEPOT_BAY_X, PAD_DROP_X, u)
+        const z = THREE.MathUtils.lerp(0.05, 0, u)
+        this.trolley.position.set(x, craneTopY, z)
+        this.setSpreaderDrop(carryDrop)
+        a.container.position.set(x, craneTopY - carryDrop - containerHeight, z)
+      } else {
+        const u = ease((t - 0.78) / 0.22)
+        const drop = THREE.MathUtils.lerp(carryDrop, padDrop, u)
+        this.trolley.position.set(PAD_DROP_X, craneTopY, 0)
+        this.setSpreaderDrop(drop)
+        a.container.position.set(PAD_DROP_X, craneTopY - drop - containerHeight, 0)
+      }
 
-    if (t >= 1) {
-      this.group.remove(a.container)
-      a.container.position.set(0, 0, 0)
-      this.deliveredAnchor.add(a.container)
-      this.delivered = true
-      const cb = a.onComplete
-      this.unloadAnim = null
-      cb()
+      if (t >= 1) {
+        this.group.remove(a.container)
+        a.container.position.set(0, 0, 0)
+        this.deliveredAnchor.add(a.container)
+        this.delivered = true
+        const cb = a.onComplete
+        this.craneAnim = null
+        cb()
+      }
+    } else {
+      // REVERSE RELOAD: Pick up from PAD_DROP_X -> lift -> glide to DEPOT_BAY_X -> lower onto truck deck!
+      if (t < 0.22) {
+        const u = ease(t / 0.22)
+        this.trolley.position.set(PAD_DROP_X, craneTopY, 0)
+        this.setSpreaderDrop(THREE.MathUtils.lerp(1.8, padDrop, u))
+      } else if (t < 0.46) {
+        const u = ease((t - 0.22) / 0.24)
+        const drop = THREE.MathUtils.lerp(padDrop, carryDrop, u)
+        this.setSpreaderDrop(drop)
+        a.container.position.set(PAD_DROP_X, craneTopY - drop - containerHeight, 0)
+      } else if (t < 0.74) {
+        const u = ease((t - 0.46) / 0.28)
+        const x = THREE.MathUtils.lerp(PAD_DROP_X, DEPOT_BAY_X, u)
+        const z = THREE.MathUtils.lerp(0, 0.05, u)
+        this.trolley.position.set(x, craneTopY, z)
+        this.setSpreaderDrop(carryDrop)
+        a.container.position.set(x, craneTopY - carryDrop - containerHeight, z)
+      } else {
+        const u = ease((t - 0.74) / 0.26)
+        const drop = THREE.MathUtils.lerp(carryDrop, truckDeckDrop, u)
+        this.trolley.position.set(DEPOT_BAY_X, craneTopY, 0.05)
+        this.setSpreaderDrop(drop)
+        a.container.position.set(DEPOT_BAY_X, craneTopY - drop - containerHeight, 0.05)
+      }
+
+      if (t >= 1) {
+        const cb = a.onComplete
+        this.craneAnim = null
+        cb()
+      }
     }
   }
 }
