@@ -216,6 +216,17 @@ export class TruckRig {
     return c
   }
 
+  getTrailerYaw(): number {
+    return this.trailerYaw
+  }
+
+  resetPose(): void {
+    this.trailerYaw = 0
+    this.trailerPivot.rotation.set(0, 0, 0)
+    this.tractorGroup.rotation.set(0, 0, 0)
+    this.tractorGroup.position.set(0, 0, 0)
+  }
+
   getActiveContainerWorldCenter(out = new THREE.Vector3()): THREE.Vector3 {
     this.cargoSocket.updateMatrixWorld(true)
     out.set(0, 1.22, 0)
