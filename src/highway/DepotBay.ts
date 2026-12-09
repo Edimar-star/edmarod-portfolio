@@ -2,6 +2,12 @@ import * as THREE from 'three'
 import type { AssetLibrary, ModelKey } from './AssetLibrary'
 import type { HighwayStop } from './stops'
 import { createDepotPadTexture, createHighwaySignTexture } from './textures'
+import {
+  ContainerDoorRig,
+  createConveyorBeltTexture,
+  createIntakeSignTexture,
+  WorkerRig,
+} from './WorkerRig'
 
 /**
  * Lane 4 (Dedicated EXIT / DEPOT LANE) centerline is x = +8.4!
@@ -89,9 +95,13 @@ export class DepotBay {
   private readonly statusBeaconMat: THREE.MeshStandardMaterial
   private readonly bayGlowMat: THREE.MeshBasicMaterial
   private readonly deliveredAnchor = new THREE.Group()
+  private readonly doorRig: ContainerDoorRig
   private readonly conveyorGroup = new THREE.Group()
-  private readonly conveyorRollers: THREE.Mesh[] = []
-  private activeParcel: { mesh: THREE.Group; progress: number } | null = null
+  private readonly beltTexture: THREE.CanvasTexture
+  private readonly intakeLedMat: THREE.MeshStandardMaterial
+  private intakeFlash = 0
+  private activeParcel: { mesh: THREE.Group; progress: number; deliveredFlash: boolean } | null = null
+  private readonly workers: WorkerRig[] = []
   private readonly assets: AssetLibrary
 
   private craneAnim: CraneAnim | null = null
@@ -186,34 +196,47 @@ export class DepotBay {
     this.deliveredAnchor.position.set(PAD_DROP_X, 0.15, 0)
     this.group.add(this.deliveredAnchor)
 
-    // 4B. 3D Package Conveyor & Unpacking Machine extending forward (+Z) from the drop pad!
-    // Every time the user steps through packages in the drawer, a 3D crate rolls down this conveyor!
-    this.conveyorGroup.position.set(PAD_DROP_X, 0, 4.4)
+    // Articulated container doors flush against the +Z face of the docked container
+    this.doorRig = new ContainerDoorRig(stop.accentHex)
+    this.doorRig.group.position.set(PAD_DROP_X, 0.15, 3.02)
+    this.group.add(this.doorRig.group)
+
+    // 4B. 3D Package Conveyor Belt & Receiving Sorting Building extending +Z from the open container!
+    this.conveyorGroup.position.set(PAD_DROP_X, 0, 3.1)
     const convFrameMat = new THREE.MeshStandardMaterial({ color: '#272334', roughness: 0.55, metalness: 0.45 })
-    const convDeck = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.55, 6.2), convFrameMat)
-    convDeck.position.set(0, 0.32, 3.1)
+    const convDeck = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.52, 7.6), convFrameMat)
+    convDeck.position.set(0, 0.28, 3.8)
     convDeck.castShadow = true
     convDeck.receiveShadow = true
     this.conveyorGroup.add(convDeck)
 
-    const rollerMat = new THREE.MeshStandardMaterial({ color: '#94a3b8', metalness: 0.7, roughness: 0.3 })
-    const rollerGeo = new THREE.CylinderGeometry(0.11, 0.11, 1.85, 8)
-    for (let r = 0; r < 9; r++) {
-      const roller = new THREE.Mesh(rollerGeo, rollerMat)
-      roller.rotation.z = Math.PI / 2
-      roller.position.set(0, 0.62, 0.5 + r * 0.65)
-      this.conveyorGroup.add(roller)
-      this.conveyorRollers.push(roller)
+    // Stationary steel side guide rails (never spin or wobble!)
+    const railMat = new THREE.MeshStandardMaterial({ color: '#94a3b8', metalness: 0.72, roughness: 0.28 })
+    for (const sx of [-1.02, 1.02]) {
+      const sideRail = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.22, 7.6), railMat)
+      sideRail.position.set(sx, 0.64, 3.8)
+      this.conveyorGroup.add(sideRail)
     }
 
-    // Glowing holographic arch scanner straddling the middle of the package conveyor!
-    for (const sx of [-1.05, 1.05]) {
+    // Smooth scrolling vulcanized rubber conveyor belt texture with directional chevrons
+    this.beltTexture = createConveyorBeltTexture(stop.accentHex)
+    const beltSurface = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.88, 7.5),
+      new THREE.MeshStandardMaterial({ map: this.beltTexture, roughness: 0.62, metalness: 0.15 }),
+    )
+    beltSurface.rotation.x = -Math.PI / 2
+    beltSurface.position.set(0, 0.56, 3.8)
+    beltSurface.receiveShadow = true
+    this.conveyorGroup.add(beltSurface)
+
+    // Glowing holographic arch scanner straddling the middle of the package conveyor
+    for (const sx of [-1.06, 1.06]) {
       const archLeg = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.2, 0.24), accentGlowMat)
-      archLeg.position.set(sx, 1.45, 3.2)
+      archLeg.position.set(sx, 1.45, 3.6)
       this.conveyorGroup.add(archLeg)
     }
-    const archTop = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.24, 0.32), accentGlowMat)
-    archTop.position.set(0, 2.55, 3.2)
+    const archTop = new THREE.Mesh(new THREE.BoxGeometry(2.34, 0.24, 0.32), accentGlowMat)
+    archTop.position.set(0, 2.55, 3.6)
     this.conveyorGroup.add(archTop)
 
     const laserCurtain = new THREE.Mesh(
@@ -221,14 +244,97 @@ export class DepotBay {
       new THREE.MeshBasicMaterial({
         color: stop.accentHex,
         transparent: true,
-        opacity: 0.22,
+        opacity: 0.24,
         side: THREE.DoubleSide,
         depthWrite: false,
       }),
     )
-    laserCurtain.position.set(0, 1.55, 3.2)
+    laserCurtain.position.set(0, 1.55, 3.6)
     this.conveyorGroup.add(laserCurtain)
+
+    // Dedicated Receiving & Sorting Station Building at the far end of the conveyor (local z = +8.6)
+    const intakeStation = assets.clone('building-e', { targetHeight: 4.8 })
+    intakeStation.position.set(0, 0, 9.4)
+    intakeStation.rotation.y = Math.PI
+    this.conveyorGroup.add(intakeStation)
+
+    // Steel intake tunnel / chute receiving packages straight off the belt!
+    const chuteHousing = new THREE.Mesh(new THREE.BoxGeometry(2.7, 2.35, 1.8), convFrameMat)
+    chuteHousing.position.set(0, 1.18, 7.8)
+    chuteHousing.castShadow = true
+    this.conveyorGroup.add(chuteHousing)
+
+    const chuteOpening = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.92, 1.65),
+      new THREE.MeshBasicMaterial({ color: '#09070f' }),
+    )
+    chuteOpening.position.set(0, 1.15, 6.88)
+    chuteOpening.rotation.y = Math.PI
+    this.conveyorGroup.add(chuteOpening)
+
+    const intakeSignTex = createIntakeSignTexture(`${stop.shortLabel} SORTING`, stop.accentHex)
+    const intakeSign = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.7, 0.85),
+      new THREE.MeshStandardMaterial({
+        map: intakeSignTex,
+        emissive: '#ffffff',
+        emissiveMap: intakeSignTex,
+        emissiveIntensity: 0.58,
+        roughness: 0.3,
+      }),
+    )
+    intakeSign.position.set(0, 2.86, 6.86)
+    intakeSign.rotation.y = Math.PI
+    this.conveyorGroup.add(intakeSign)
+
+    this.intakeLedMat = new THREE.MeshStandardMaterial({
+      color: '#22c55e',
+      emissive: '#22c55e',
+      emissiveIntensity: 1.2,
+      roughness: 0.2,
+    })
+    const intakeLed = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 10), this.intakeLedMat)
+    intakeLed.position.set(1.12, 2.2, 6.85)
+    this.conveyorGroup.add(intakeLed)
+
     this.group.add(this.conveyorGroup)
+
+    // 4C. Scale-accurate 1.75 m Animated Depot Crew (Marshal, Conveyor Inspector & Patrolling Tech)
+    const marshal = new WorkerRig({
+      role: 'marshal',
+      vestColor: '#f97316',
+      helmetColor: '#facc15',
+      facingYaw: -Math.PI * 0.42,
+      phaseOffset: 0.4,
+    })
+    marshal.group.position.set(13.6, 0, 5.4)
+    this.group.add(marshal.group)
+    this.workers.push(marshal)
+
+    const inspector = new WorkerRig({
+      role: 'inspector',
+      vestColor: '#eab308',
+      helmetColor: '#f8fafc',
+      facingYaw: Math.PI * 0.5,
+      phaseOffset: 1.7,
+    })
+    inspector.group.position.set(15.2, 0, 8.2)
+    this.group.add(inspector.group)
+    this.workers.push(inspector)
+
+    const yardTech = new WorkerRig({
+      role: 'walker',
+      vestColor: '#84cc16',
+      helmetColor: '#facc15',
+      waypoints: [
+        [23.8, -9.5],
+        [23.8, 7.5],
+      ],
+      walkSpeed: 1.55,
+      phaseOffset: 2.8,
+    })
+    this.group.add(yardTech.group)
+    this.workers.push(yardTech)
 
     // 5. CANTILEVER PORTAL GANTRY CRANE:
     // Heavy legs stand strictly in the right yard (x = 12.6 and x = 22.6) while the massive
@@ -444,6 +550,7 @@ export class DepotBay {
 
   startUnload(container: THREE.Group, fast: boolean, onComplete: () => void): void {
     this.cancelActiveCrane()
+    this.doorRig.setMounted(false)
     while (this.deliveredAnchor.children.length > 0) {
       this.deliveredAnchor.remove(this.deliveredAnchor.children[0])
     }
@@ -466,6 +573,7 @@ export class DepotBay {
 
   startReload(nextContainer: THREE.Group, onComplete: (loadedMesh: THREE.Group) => void): void {
     this.cancelActiveCrane()
+    this.doorRig.setMounted(false)
     if (this.activeParcel) {
       this.conveyorGroup.remove(this.activeParcel.mesh)
       this.activeParcel = null
@@ -495,19 +603,22 @@ export class DepotBay {
   }
 
   dispensePackage(accentHex: string): void {
+    this.doorRig.setAccent(accentHex)
+    this.doorRig.setMounted(true, true)
     if (this.activeParcel) {
       this.conveyorGroup.remove(this.activeParcel.mesh)
     }
-    const crate = this.assets.clone('box', { targetHeight: 1.05, tintHex: accentHex, tintStrength: 0.5 })
+    const crate = this.assets.clone('box', { targetHeight: 1.02, tintHex: accentHex, tintStrength: 0.5 })
     const stripe = new THREE.Mesh(
-      new THREE.BoxGeometry(1.12, 0.16, 1.12),
+      new THREE.BoxGeometry(1.08, 0.15, 1.08),
       new THREE.MeshStandardMaterial({ color: accentHex, emissive: accentHex, emissiveIntensity: 0.9 }),
     )
-    stripe.position.y = 0.55
+    stripe.position.y = 0.54
     crate.add(stripe)
-    crate.position.set(0, 0.72, 0.3)
+    // Emerges right from inside the open container doors (z = -0.8) onto the belt!
+    crate.position.set(0, 0.58, -0.8)
     this.conveyorGroup.add(crate)
-    this.activeParcel = { mesh: crate, progress: 0 }
+    this.activeParcel = { mesh: crate, progress: 0, deliveredFlash: false }
   }
 
   update(dt: number, elapsed: number): void {
@@ -515,13 +626,38 @@ export class DepotBay {
       ? 0.2
       : 0.3 + Math.sin(elapsed * 3.8 + this.stop.z * 0.05) * 0.16
 
-    // Animate 3D package rolling out of container through the laser unpacking machine!
+    this.doorRig.update(dt)
+    for (const w of this.workers) {
+      w.update(dt, elapsed)
+    }
+
+    if (this.intakeFlash > 0) {
+      this.intakeFlash = Math.max(0, this.intakeFlash - dt * 2.4)
+      this.intakeLedMat.emissiveIntensity = 1.2 + this.intakeFlash * 4.5
+    }
+
+    // Animate 3D package emerging from the open container, passing under the laser scanner,
+    // and feeding straight into the Receiving Sorting Building intake chute!
     if (this.activeParcel) {
-      this.activeParcel.progress = Math.min(1, this.activeParcel.progress + dt * 1.45)
-      const ease = 1 - Math.pow(1 - this.activeParcel.progress, 2.4)
-      this.activeParcel.mesh.position.z = THREE.MathUtils.lerp(0.3, 4.9, ease)
-      for (const r of this.conveyorRollers) {
-        r.rotation.x += dt * (this.activeParcel.progress < 1 ? 8 : 0.4)
+      this.activeParcel.progress = Math.min(1, this.activeParcel.progress + dt * 0.62)
+      const p = this.activeParcel.progress
+      const ease = p < 0.85 ? p / 0.85 : 1
+      this.activeParcel.mesh.position.z = THREE.MathUtils.lerp(-0.8, 7.15, ease)
+
+      // Smoothly scroll rubber conveyor belt forward while parcel is moving
+      if (p < 0.9) {
+        this.beltTexture.offset.y = (this.beltTexture.offset.y + dt * 2.2) % 1
+      }
+
+      // Shrink cleanly as it passes inside the building's dark receiving intake tunnel
+      if (p > 0.82) {
+        const intakeT = Math.min(1, (p - 0.82) / 0.18)
+        const s = Math.max(0.01, 1 - intakeT * 0.96)
+        this.activeParcel.mesh.scale.setScalar(s)
+        if (!this.activeParcel.deliveredFlash) {
+          this.activeParcel.deliveredFlash = true
+          this.intakeFlash = 1.0
+        }
       }
     }
 
@@ -567,6 +703,8 @@ export class DepotBay {
         this.group.remove(a.container)
         a.container.position.set(0, 0, 0)
         this.deliveredAnchor.add(a.container)
+        this.doorRig.setAccent(this.stop.accentHex)
+        this.doorRig.setMounted(true, true)
         this.delivered = true
         const cb = a.onComplete
         this.craneAnim = null
