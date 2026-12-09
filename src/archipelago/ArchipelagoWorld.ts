@@ -419,10 +419,10 @@ export class ArchipelagoWorld {
         opacity: 0.72,
         side: THREE.DoubleSide,
       })
-      const ring = new THREE.Mesh(new THREE.RingGeometry(3.2, 4.1, 36), ringMat)
-      ring.rotation.x = -Math.PI / 2
-      ring.position.set(dockWorldX, 0.08, dockWorldZ)
-      this.scene.add(ring)
+      const mooringRing = new THREE.Mesh(new THREE.RingGeometry(3.2, 4.1, 36), ringMat)
+      mooringRing.rotation.x = -Math.PI / 2
+      mooringRing.position.set(dockWorldX, 0.08, dockWorldZ)
+      this.scene.add(mooringRing)
 
       this.scene.add(group)
       this.islands.push({
