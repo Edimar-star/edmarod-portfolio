@@ -13,6 +13,7 @@ import { SkyLife } from './skyLife'
 import { HIGHWAY_STOPS, ROUTE_LOOP_LENGTH, type HighwayStop } from './stops'
 import { createHighwayAsphaltTexture } from './textures'
 import { TruckRig } from './TruckRig'
+import { WorkerRig } from './WorkerRig'
 
 const LANE_X = [-4.2, 0, 4.2] as const
 
@@ -169,6 +170,7 @@ export class HighwayGame {
   private readonly roadChunks: THREE.Mesh[] = []
   private readonly sceneryChunks: SceneryChunkEntry[] = []
   private readonly windmillBlades: THREE.Object3D[] = []
+  private readonly roadsidePeople: WorkerRig[] = []
   private readonly traffic: TrafficCar[] = []
   private readonly tokens: HighwayToken[] = []
   private readonly sparks: SparkParticle[] = []
@@ -452,6 +454,21 @@ export class HighwayGame {
       }
       chunk.add(createCoastalRidgeChunk(-1, i))
 
+      // Scale-accurate 1.75 m coastal pedestrians strolling outside the left guardrail (x = -12.6 .. -14.8)
+      if (i % 2 === 0) {
+        const ped = new WorkerRig({
+          role: 'pedestrian',
+          waypoints: [
+            [-12.9 - (i % 3) * 0.7, -11],
+            [-12.9 - (i % 3) * 0.7, 11],
+          ],
+          walkSpeed: 1.35,
+          phaseOffset: i * 1.1,
+        })
+        chunk.add(ped.group)
+        this.roadsidePeople.push(ped)
+      }
+
       // Snug RIGHT-SIDE roadside trees, rocks, guardrail & streetlight outside Lane 4 (hidden inside depots!)
       const rightRoadside = new THREE.Group()
       const rightLamp = this.assets.clone('light-curved', { targetHeight: 7.4 })
@@ -478,6 +495,23 @@ export class HighwayGame {
       const rRock = this.assets.clone(rockKeys[i % rockKeys.length], { targetHeight: 2.3 })
       rRock.position.set(19.5 + (i % 3) * 3, 0, i % 2 === 0 ? -8 : 10)
       rightRoadside.add(rRock)
+
+      // Scale-accurate 1.75 m roadside maintenance crew / hikers outside Lane 4 (auto-hidden inside depots!)
+      if (i % 3 === 1) {
+        const crew = new WorkerRig({
+          role: 'walker',
+          vestColor: i % 2 === 0 ? '#f97316' : '#eab308',
+          helmetColor: '#facc15',
+          waypoints: [
+            [15.2, -10],
+            [15.2, 10],
+          ],
+          walkSpeed: 1.5,
+          phaseOffset: i * 1.7,
+        })
+        rightRoadside.add(crew.group)
+        this.roadsidePeople.push(crew)
+      }
       chunk.add(rightRoadside)
 
       // Distant background ridges & power pylons behind depots
@@ -1034,6 +1068,7 @@ export class HighwayGame {
     }
 
     for (const bay of this.depots) bay.update(dt, this.elapsed)
+    for (const person of this.roadsidePeople) person.update(dt, this.elapsed)
     for (const mill of this.windmillBlades) mill.rotation.y += dt * 0.14
 
     this.updateCamera(dt)
@@ -1548,10 +1583,19 @@ export class HighwayGame {
     const desiredPos = new THREE.Vector3()
     const desiredLook = new THREE.Vector3()
 
+    const isMobile = (this.container.clientWidth || window.innerWidth) <= 768
+
     if ((this.mode === 'unloading' || this.mode === 'drawer' || this.mode === 'reloading') && this.activeDepot) {
       const stopZ = this.activeDepot.stop.z
-      desiredPos.set(-1.5, 8.2, stopZ + 17.5)
-      desiredLook.set(13.2, 3.3, stopZ - 0.5)
+      if (isMobile) {
+        // Mobile: frame truck, open container, conveyor & receiving building in TOP 50% above bottom sheet!
+        desiredPos.set(9.8, 9.8, stopZ + 24.0)
+        desiredLook.set(15.2, -1.2, stopZ + 5.2)
+      } else {
+        // Desktop: shift lookAt +X so truck, crane, open container, conveyor & sorting building sit in LEFT 58% open canvas!
+        desiredPos.set(4.8, 8.6, stopZ + 22.8)
+        desiredLook.set(20.6, 2.1, stopZ + 4.8)
+      }
     } else if (this.mode === 'docking-curve' && this.activeDepot) {
       desiredPos.set(this.truckX - 3.5, 7.6, this.truckZ + 16.5)
       desiredLook.set(DEPOT_BAY_X + 1.5, 2.6, this.activeDepot.stop.z)

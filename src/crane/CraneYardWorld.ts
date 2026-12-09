@@ -7,6 +7,12 @@ import type { AudioFX } from '../highway/AudioFX'
 import { createDynamicSkyDome, TIME_PRESETS, type DynamicSkyRig, type TimeOfDay } from '../highway/environment'
 import { SkyLife } from '../highway/skyLife'
 import { TruckRig } from '../highway/TruckRig'
+import {
+  ContainerDoorRig,
+  createConveyorBeltTexture,
+  createIntakeSignTexture,
+  WorkerRig,
+} from '../highway/WorkerRig'
 
 interface ContainerSlot {
   project: Project
@@ -154,14 +160,18 @@ export class CraneYardWorld {
   private reticleMat!: THREE.MeshBasicMaterial
   private laserBeamMat!: THREE.MeshBasicMaterial
 
-  // Holographic Scanner Pad, sweep effect & 3D Package Conveyor Machine
+  // Holographic Scanner Pad, sweep effect, Opening Container Doors & 3D Package Conveyor Machine
   private scannerBeamRing!: THREE.Mesh
   private scannerSweepPlane!: THREE.Mesh
   private scannerSweepMat!: THREE.MeshBasicMaterial
+  private scannerDoorRig!: ContainerDoorRig
   private readonly scannerConveyor = new THREE.Group()
-  private readonly scannerRollers: THREE.Mesh[] = []
-  private activeScannerParcel: { mesh: THREE.Group; progress: number } | null = null
+  private scannerBeltTex!: THREE.CanvasTexture
+  private scannerIntakeLedMat!: THREE.MeshStandardMaterial
+  private scannerIntakeFlash = 0
+  private activeScannerParcel: { mesh: THREE.Group; progress: number; deliveredFlash: boolean } | null = null
   private queuedNextSlug: string | null = null
+  private readonly workers: WorkerRig[] = []
 
   private readonly slots: ContainerSlot[] = []
   private readonly sparks: { mesh: THREE.Mesh; vx: number; vy: number; vz: number; life: number }[] = []
@@ -384,24 +394,40 @@ export class CraneYardWorld {
     this.scannerSweepPlane.visible = false
     this.scene.add(this.scannerSweepPlane)
 
-    // 3D Package Conveyor & Unpacking Machine extending right (+X) from the Scanner Pad!
-    this.scannerConveyor.position.set(SCANNER_X + 4.3, 0, SCANNER_Z)
+    // Articulated container doors flush against the +X face of the scanned container!
+    this.scannerDoorRig = new ContainerDoorRig('#38bdf8')
+    this.scannerDoorRig.group.position.set(SCANNER_X + 3.02, 0.08, SCANNER_Z)
+    this.scannerDoorRig.group.rotation.y = Math.PI / 2
+    this.scene.add(this.scannerDoorRig.group)
+
+    // 3D Package Conveyor Belt & Cargo Processing Receiving Building extending +X from Scanner Pad!
+    this.scannerConveyor.position.set(SCANNER_X + 3.1, 0, SCANNER_Z)
     const convFrameMat = new THREE.MeshStandardMaterial({ color: '#242030', roughness: 0.5, metalness: 0.48 })
-    const convDeck = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.55, 2.2), convFrameMat)
-    convDeck.position.set(3.4, 0.32, 0)
+    const convDeck = new THREE.Mesh(new THREE.BoxGeometry(7.8, 0.52, 2.2), convFrameMat)
+    convDeck.position.set(3.9, 0.28, 0)
     convDeck.castShadow = true
     convDeck.receiveShadow = true
     this.scannerConveyor.add(convDeck)
 
-    const rollerMat = new THREE.MeshStandardMaterial({ color: '#94a3b8', metalness: 0.72, roughness: 0.28 })
-    const rollerGeo = new THREE.CylinderGeometry(0.11, 0.11, 1.9, 8)
-    for (let r = 0; r < 9; r++) {
-      const roller = new THREE.Mesh(rollerGeo, rollerMat)
-      roller.rotation.x = Math.PI / 2
-      roller.position.set(0.6 + r * 0.7, 0.62, 0)
-      this.scannerConveyor.add(roller)
-      this.scannerRollers.push(roller)
+    // Stationary steel side rails (ZERO spinning bars!)
+    const railMat = new THREE.MeshStandardMaterial({ color: '#94a3b8', metalness: 0.72, roughness: 0.28 })
+    for (const sz of [-1.05, 1.05]) {
+      const sideRail = new THREE.Mesh(new THREE.BoxGeometry(7.8, 0.22, 0.12), railMat)
+      sideRail.position.set(3.9, 0.64, sz)
+      this.scannerConveyor.add(sideRail)
     }
+
+    // Smooth scrolling vulcanized rubber conveyor belt with glowing cyan directional chevrons
+    this.scannerBeltTex = createConveyorBeltTexture('#38bdf8')
+    const beltSurface = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.94, 7.6),
+      new THREE.MeshStandardMaterial({ map: this.scannerBeltTex, roughness: 0.62, metalness: 0.15 }),
+    )
+    beltSurface.rotation.x = -Math.PI / 2
+    beltSurface.rotation.z = Math.PI / 2
+    beltSurface.position.set(3.9, 0.56, 0)
+    beltSurface.receiveShadow = true
+    this.scannerConveyor.add(beltSurface)
 
     const archMat = new THREE.MeshStandardMaterial({
       color: '#38bdf8',
@@ -410,13 +436,170 @@ export class CraneYardWorld {
     })
     for (const sz of [-1.1, 1.1]) {
       const leg = new THREE.Mesh(new THREE.BoxGeometry(0.24, 2.3, 0.18), archMat)
-      leg.position.set(3.4, 1.48, sz)
+      leg.position.set(3.7, 1.48, sz)
       this.scannerConveyor.add(leg)
     }
     const archTop = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.24, 2.4), archMat)
-    archTop.position.set(3.4, 2.6, 0)
+    archTop.position.set(3.7, 2.6, 0)
     this.scannerConveyor.add(archTop)
+
+    const laserCurtain = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.0, 1.9),
+      new THREE.MeshBasicMaterial({
+        color: '#38bdf8',
+        transparent: true,
+        opacity: 0.24,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    )
+    laserCurtain.rotation.y = Math.PI / 2
+    laserCurtain.position.set(3.7, 1.56, 0)
+    this.scannerConveyor.add(laserCurtain)
+
+    // Dedicated Cargo Processing & Sorting Terminal Building at the end of the belt!
+    const processingBldg = this.assets.clone('building-e', { targetHeight: 5.4 })
+    processingBldg.position.set(9.7, 0, 0)
+    processingBldg.rotation.y = -Math.PI / 2
+    this.scannerConveyor.add(processingBldg)
+
+    const chuteHousing = new THREE.Mesh(new THREE.BoxGeometry(1.9, 2.4, 2.8), convFrameMat)
+    chuteHousing.position.set(8.0, 1.2, 0)
+    chuteHousing.castShadow = true
+    this.scannerConveyor.add(chuteHousing)
+
+    const chuteOpening = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.0, 1.7),
+      new THREE.MeshBasicMaterial({ color: '#09070f' }),
+    )
+    chuteOpening.rotation.y = -Math.PI / 2
+    chuteOpening.position.set(7.02, 1.18, 0)
+    this.scannerConveyor.add(chuteOpening)
+
+    const intakeSignTex = createIntakeSignTexture('CARGO PROCESSING', '#38bdf8')
+    const intakeSign = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.8, 0.88),
+      new THREE.MeshStandardMaterial({
+        map: intakeSignTex,
+        emissive: '#ffffff',
+        emissiveMap: intakeSignTex,
+        emissiveIntensity: 0.62,
+        roughness: 0.3,
+      }),
+    )
+    intakeSign.rotation.y = -Math.PI / 2
+    intakeSign.position.set(7.0, 2.95, 0)
+    this.scannerConveyor.add(intakeSign)
+
+    this.scannerIntakeLedMat = new THREE.MeshStandardMaterial({
+      color: '#22c55e',
+      emissive: '#22c55e',
+      emissiveIntensity: 1.2,
+      roughness: 0.2,
+    })
+    const intakeLed = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 10), this.scannerIntakeLedMat)
+    intakeLed.position.set(6.98, 2.25, 1.15)
+    this.scannerConveyor.add(intakeLed)
+
     this.scene.add(this.scannerConveyor)
+
+    // Scale-accurate 1.75 m Animated Crane Yard Crew (10 active workers across the terminal!)
+    const yardCrewSpecs: {
+      role: 'marshal' | 'inspector' | 'walker'
+      pos?: [number, number]
+      waypoints?: [number, number][]
+      yaw?: number
+      vest: string
+      helmet: string
+      phase: number
+    }[] = [
+      // Marshal directing crane & containers onto Holographic Scanner Pad
+      { role: 'marshal', pos: [-4.8, 14.5], yaw: Math.PI * 0.48, vest: '#f97316', helmet: '#facc15', phase: 0.2 },
+      // Conveyor Inspector checking every parcel entering Cargo Processing Building
+      { role: 'inspector', pos: [7.6, 12.6], yaw: 0, vest: '#eab308', helmet: '#f8fafc', phase: 1.1 },
+      // Second inspector near the Cargo Processing terminal entrance
+      { role: 'inspector', pos: [10.4, 17.5], yaw: Math.PI, vest: '#0ea5e9', helmet: '#f8fafc', phase: 2.2 },
+      // Truck supervisor beside the parked EDMAROD semi-truck
+      { role: 'inspector', pos: [-8.2, 16.6], yaw: -Math.PI * 0.65, vest: '#f97316', helmet: '#f8fafc', phase: 3.1 },
+      // 6 patrolling yard crew walking safely along painted corridors & warehouse aprons
+      {
+        role: 'walker',
+        waypoints: [
+          [-16.2, 11],
+          [-16.2, -16],
+        ],
+        vest: '#84cc16',
+        helmet: '#facc15',
+        phase: 0.7,
+      },
+      {
+        role: 'walker',
+        waypoints: [
+          [16.2, 8],
+          [16.2, -18],
+        ],
+        vest: '#f97316',
+        helmet: '#facc15',
+        phase: 1.9,
+      },
+      {
+        role: 'walker',
+        waypoints: [
+          [-5.2, 5.5],
+          [5.2, 5.5],
+        ],
+        vest: '#eab308',
+        helmet: '#facc15',
+        phase: 2.6,
+      },
+      {
+        role: 'walker',
+        waypoints: [
+          [-5.2, -8.0],
+          [5.2, -8.0],
+        ],
+        vest: '#0ea5e9',
+        helmet: '#f8fafc',
+        phase: 3.8,
+      },
+      {
+        role: 'walker',
+        waypoints: [
+          [-24.2, 12],
+          [-24.2, -12],
+        ],
+        vest: '#f97316',
+        helmet: '#facc15',
+        phase: 4.5,
+      },
+      {
+        role: 'walker',
+        waypoints: [
+          [24.2, 10],
+          [24.2, -14],
+        ],
+        vest: '#84cc16',
+        helmet: '#facc15',
+        phase: 5.3,
+      },
+    ]
+
+    for (const spec of yardCrewSpecs) {
+      const worker = new WorkerRig({
+        role: spec.role,
+        vestColor: spec.vest,
+        helmetColor: spec.helmet,
+        waypoints: spec.waypoints,
+        facingYaw: spec.yaw,
+        walkSpeed: 1.6,
+        phaseOffset: spec.phase,
+      })
+      if (spec.pos) {
+        worker.group.position.set(spec.pos[0], 0, spec.pos[1])
+      }
+      this.scene.add(worker.group)
+      this.workers.push(worker)
+    }
 
     // Your painted EDMAROD Semi-Truck parked proudly beside the Scanner Pad!
     const parkedTruck = new TruckRig(this.assets)
@@ -729,29 +912,33 @@ export class CraneYardWorld {
   }
 
   dispensePackage(accentHex: string): void {
+    this.scannerDoorRig.setAccent(accentHex)
+    this.scannerDoorRig.setMounted(true, true)
     if (this.activeScannerParcel) {
       this.scannerConveyor.remove(this.activeScannerParcel.mesh)
     }
-    const crate = this.assets.clone('box', { targetHeight: 1.05, tintHex: accentHex, tintStrength: 0.5 })
+    const crate = this.assets.clone('box', { targetHeight: 1.02, tintHex: accentHex, tintStrength: 0.5 })
     const stripe = new THREE.Mesh(
-      new THREE.BoxGeometry(1.12, 0.16, 1.12),
+      new THREE.BoxGeometry(1.08, 0.15, 1.08),
       new THREE.MeshStandardMaterial({ color: accentHex, emissive: accentHex, emissiveIntensity: 0.9 }),
     )
-    stripe.position.y = 0.55
+    stripe.position.y = 0.54
     crate.add(stripe)
-    crate.position.set(0.4, 0.72, 0)
+    // Emerges straight from inside the open container doors (x = -0.8) onto the belt!
+    crate.position.set(-0.8, 0.58, 0)
     this.scannerConveyor.add(crate)
-    this.activeScannerParcel = { mesh: crate, progress: 0 }
+    this.activeScannerParcel = { mesh: crate, progress: 0, deliveredFlash: false }
     this.audio.playPackageScan()
   }
 
   /**
    * Closing / deselecting a scanned container triggers the REAL reverse crane animation:
-   * lowers spreader -> clamps container on Scanner Pad -> lifts -> carries back to its home bay -> lowers!
+   * closes container doors -> lowers spreader -> clamps container on Scanner Pad -> lifts -> carries back to its home bay -> lowers!
    */
   setDrawerOpen(open: boolean): void {
     this.drawerOpen = open
     if (!open && this.carriedSlot && this.craneState === 'manual') {
+      this.scannerDoorRig.setOpen(false)
       if (this.activeScannerParcel) {
         this.scannerConveyor.remove(this.activeScannerParcel.mesh)
         this.activeScannerParcel = null
@@ -800,6 +987,7 @@ export class CraneYardWorld {
 
     // If a different container is currently sitting on the Scanner Pad, gracefully return it first, then auto-fetch the next one!
     if (this.carriedSlot && this.carriedSlot !== slot) {
+      this.scannerDoorRig.setOpen(false)
       if (this.activeScannerParcel) {
         this.scannerConveyor.remove(this.activeScannerParcel.mesh)
         this.activeScannerParcel = null
@@ -998,6 +1186,7 @@ export class CraneYardWorld {
       this.applySpreaderDrop(this.spreaderDrop + 18 * dt)
       if (this.spreaderDrop >= grabDropTarget) {
         this.applySpreaderDrop(grabDropTarget)
+        this.scannerDoorRig.setMounted(false)
         this.audio.playCraneUnload()
         this.spawnSparks(SCANNER_X, 2.5, SCANNER_Z, '#fde047')
         this.craneState = 'auto-return-lift'
@@ -1070,13 +1259,37 @@ export class CraneYardWorld {
     this.laserBeamMat.color.set(reticleColor)
     this.targetReticle.visible = this.craneState === 'manual'
 
-    // Animate 3D package rolling out of the scanned container down the conveyor belt!
+    this.scannerDoorRig.update(dt)
+    for (const w of this.workers) {
+      w.update(dt, this.elapsed)
+    }
+
+    if (this.scannerIntakeFlash > 0) {
+      this.scannerIntakeFlash = Math.max(0, this.scannerIntakeFlash - dt * 2.4)
+      this.scannerIntakeLedMat.emissiveIntensity = 1.2 + this.scannerIntakeFlash * 4.5
+    }
+
+    // Animate 3D package emerging from the open container, passing under the cyan laser scanner,
+    // and feeding straight into the Cargo Processing Terminal intake chute!
     if (this.activeScannerParcel) {
-      this.activeScannerParcel.progress = Math.min(1, this.activeScannerParcel.progress + dt * 1.45)
-      const ease = 1 - Math.pow(1 - this.activeScannerParcel.progress, 2.4)
-      this.activeScannerParcel.mesh.position.x = THREE.MathUtils.lerp(0.4, 5.4, ease)
-      for (const r of this.scannerRollers) {
-        r.rotation.z -= dt * (this.activeScannerParcel.progress < 1 ? 8 : 0.4)
+      this.activeScannerParcel.progress = Math.min(1, this.activeScannerParcel.progress + dt * 0.62)
+      const p = this.activeScannerParcel.progress
+      const ease = p < 0.85 ? p / 0.85 : 1
+      this.activeScannerParcel.mesh.position.x = THREE.MathUtils.lerp(-0.8, 7.25, ease)
+
+      if (p < 0.9) {
+        this.scannerBeltTex.offset.y = (this.scannerBeltTex.offset.y + dt * 2.2) % 1
+      }
+
+      if (p > 0.82) {
+        const intakeT = Math.min(1, (p - 0.82) / 0.18)
+        const s = Math.max(0.01, 1 - intakeT * 0.96)
+        this.activeScannerParcel.mesh.scale.setScalar(s)
+        if (!this.activeScannerParcel.deliveredFlash) {
+          this.activeScannerParcel.deliveredFlash = true
+          this.scannerIntakeFlash = 1.0
+          this.spawnSparks(SCANNER_X + 10.1, 1.4, SCANNER_Z, '#22c55e')
+        }
       }
     }
 
@@ -1104,8 +1317,25 @@ export class CraneYardWorld {
   }
 
   private updateCamera(dt: number): void {
-    const desiredPos = new THREE.Vector3(this.trolleyX * 0.55, 22.5, this.bridgeZ + 26)
-    const desiredLook = new THREE.Vector3(this.trolleyX * 0.45, 2.6, this.bridgeZ - 3.5)
+    const isMobile = (this.container.clientWidth || window.innerWidth) <= 768
+    let desiredPos: THREE.Vector3
+    let desiredLook: THREE.Vector3
+
+    if (this.drawerOpen && this.carriedSlot) {
+      if (isMobile) {
+        // Mobile: frame open container + conveyor + Cargo Processing building in TOP 50% above bottom sheet!
+        desiredPos = new THREE.Vector3(5.6, 13.6, 31.8)
+        desiredLook = new THREE.Vector3(5.6, -1.6, 14.8)
+      } else {
+        // Desktop: shift lookAt +X so open container + conveyor + building sit squarely in LEFT 58% open canvas!
+        desiredPos = new THREE.Vector3(3.2, 10.6, 29.8)
+        desiredLook = new THREE.Vector3(10.6, 1.8, 14.8)
+      }
+    } else {
+      desiredPos = new THREE.Vector3(this.trolleyX * 0.55, isMobile ? 25.5 : 22.5, this.bridgeZ + (isMobile ? 29 : 26))
+      desiredLook = new THREE.Vector3(this.trolleyX * 0.45, 2.6, this.bridgeZ - 3.5)
+    }
+
     const smooth = Math.min(1, dt * 4.5)
     this.camPos.lerp(desiredPos, smooth)
     this.camLook.lerp(desiredLook, smooth)
