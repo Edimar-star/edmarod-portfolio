@@ -3,11 +3,6 @@ import type { AssetLibrary, ModelKey } from './AssetLibrary'
 import type { HighwayStop } from './stops'
 import { createDepotPadTexture, createHighwaySignTexture } from './textures'
 
-/**
- * Off-ramp bay centerline moved cleanly outward to x = 16.0 so the truck curves
- * smoothly onto the dedicated exit ramp BEFORE passing between the gantry legs
- * (legs sit cleanly outside at x = 12.2 and x = 27.2 — ZERO pillar clipping!).
- */
 export const DEPOT_BAY_X = 16.0
 const PAD_DROP_X = 23.2
 const CRANE_LEFT_X = 12.2
@@ -77,56 +72,127 @@ function createDepotTotemTexture(index: string, shortLabel: string, subtitle: st
   return tex
 }
 
-function createOffRampRoadMesh(accentHex: string): THREE.Group {
-  const g = new THREE.Group()
-  const asphaltMat = new THREE.MeshStandardMaterial({ color: '#332e3d', roughness: 0.84 })
-  const stripeMat = new THREE.MeshBasicMaterial({ color: accentHex })
+/**
+ * Builds a single continuous smooth highway branch ribbon + painted gore chevrons
+ * matching the main highway's exact asphalt tone (#2b2833) with ZERO stepped rectangles!
+ */
+function createContinuousRampRibbon(
+  points: THREE.Vector3[],
+  halfWidth: number,
+  y: number,
+  mat: THREE.Material,
+): THREE.Mesh {
+  const curve = new THREE.CatmullRomCurve3(points)
+  const samples = 28
+  const positions: number[] = []
+  const normals: number[] = []
+  const indices: number[] = []
 
-  // Smooth segmented S-curve entry off-ramp (z: +62 -> +22, x: +8.2 -> +16.0)
-  // AND smooth exit on-ramp (z: -22 -> -62, x: +16.0 -> +8.2)
-  const segs = 10
-  for (const dir of [1, -1]) {
-    for (let i = 0; i < segs; i++) {
-      const t0 = i / segs
-      const t1 = (i + 1) / segs
-      const ease = (t: number) => t * t * (3 - 2 * t)
-      const x0 = THREE.MathUtils.lerp(8.2, DEPOT_BAY_X, ease(t0))
-      const x1 = THREE.MathUtils.lerp(8.2, DEPOT_BAY_X, ease(t1))
-      const z0 = dir * THREE.MathUtils.lerp(62, 22, t0)
-      const z1 = dir * THREE.MathUtils.lerp(62, 22, t1)
+  for (let i = 0; i <= samples; i++) {
+    const t = i / samples
+    const p = curve.getPoint(t)
+    const tan = curve.getTangent(t).normalize()
+    // Perpendicular right vector in XZ plane
+    const nx = -tan.z
+    const nz = tan.x
 
-      const dx = x1 - x0
-      const dz = z1 - z0
-      const len = Math.hypot(dx, dz) + 0.55
-      const seg = new THREE.Mesh(new THREE.BoxGeometry(6.6, 0.14, len), asphaltMat)
-      seg.position.set((x0 + x1) / 2, -0.04, (z0 + z1) / 2)
-      seg.rotation.y = Math.atan2(dx, dz)
-      seg.receiveShadow = true
-      g.add(seg)
+    positions.push(p.x - nx * halfWidth, y, p.z - nz * halfWidth)
+    positions.push(p.x + nx * halfWidth, y, p.z + nz * halfWidth)
+    normals.push(0, 1, 0, 0, 1, 0)
 
-      // Golden directional chevron stripe along entry ramp centerline
-      if (dir === 1 && i % 2 === 0) {
-        const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.45, 2.2), stripeMat)
-        dash.rotation.x = -Math.PI / 2
-        dash.rotation.z = -Math.atan2(dx, dz)
-        dash.position.set((x0 + x1) / 2, 0.045, (z0 + z1) / 2)
-        g.add(dash)
-      }
+    if (i < samples) {
+      const a = i * 2
+      const b = a + 1
+      const c = a + 2
+      const d = a + 3
+      indices.push(a, c, b, b, c, d)
     }
   }
 
-  // Straight paved off-ramp bay corridor (z: -24 -> +24, centered at x = 16.0)
-  const straightBay = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.14, 48), asphaltMat)
-  straightBay.position.set(DEPOT_BAY_X, -0.04, 0)
-  straightBay.receiveShadow = true
-  g.add(straightBay)
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3))
+  geo.setIndex(indices)
+  const mesh = new THREE.Mesh(geo, mat)
+  mesh.receiveShadow = true
+  return mesh
+}
 
-  // Industrial yard concrete apron cleanly behind the off-ramp (x = 19.6 -> 42)
+function createSeamlessOffRampSystem(accentHex: string): THREE.Group {
+  const g = new THREE.Group()
+  // Exact same slate asphalt color as main highway texture!
+  const asphaltMat = new THREE.MeshStandardMaterial({ color: '#2b2833', roughness: 0.83, metalness: 0.05 })
+  const shoulderMat = new THREE.MeshStandardMaterial({ color: '#3c343f', roughness: 0.88 })
+  const whiteLineMat = new THREE.MeshBasicMaterial({ color: '#f8ead8' })
+  const accentLineMat = new THREE.MeshBasicMaterial({ color: accentHex })
+
+  // 1. Entry Off-Ramp: branches seamlessly from highway right edge (x=5.6, z=+68) -> straight bay (x=16.0, z=+18)
+  const entryPts = [
+    new THREE.Vector3(5.6, 0, 68),
+    new THREE.Vector3(7.6, 0, 56),
+    new THREE.Vector3(12.2, 0, 40),
+    new THREE.Vector3(DEPOT_BAY_X, 0, 24),
+    new THREE.Vector3(DEPOT_BAY_X, 0, 16),
+  ]
+  g.add(createContinuousRampRibbon(entryPts, 3.85, 0.014, shoulderMat))
+  g.add(createContinuousRampRibbon(entryPts, 3.25, 0.019, asphaltMat))
+
+  // 2. Exit On-Ramp: leaves straight bay (x=16.0, z=-16) -> merges seamlessly back onto highway (x=5.6, z=-68)
+  const exitPts = [
+    new THREE.Vector3(DEPOT_BAY_X, 0, -16),
+    new THREE.Vector3(DEPOT_BAY_X, 0, -24),
+    new THREE.Vector3(12.2, 0, -40),
+    new THREE.Vector3(7.6, 0, -56),
+    new THREE.Vector3(5.6, 0, -68),
+  ]
+  g.add(createContinuousRampRibbon(exitPts, 3.85, 0.014, shoulderMat))
+  g.add(createContinuousRampRibbon(exitPts, 3.25, 0.019, asphaltMat))
+
+  // 3. Straight bay asphalt corridor connecting entry & exit cleanly (z: -18..+18)
+  const bayShoulder = new THREE.Mesh(new THREE.PlaneGeometry(7.7, 38), shoulderMat)
+  bayShoulder.rotation.x = -Math.PI / 2
+  bayShoulder.position.set(DEPOT_BAY_X, 0.014, 0)
+  bayShoulder.receiveShadow = true
+  g.add(bayShoulder)
+
+  const bayAsphalt = new THREE.Mesh(new THREE.PlaneGeometry(6.5, 38), asphaltMat)
+  bayAsphalt.rotation.x = -Math.PI / 2
+  bayAsphalt.position.set(DEPOT_BAY_X, 0.019, 0)
+  bayAsphalt.receiveShadow = true
+  g.add(bayAsphalt)
+
+  // 4. Painted Gore Area Chevrons (authentic interstate exit V-island markings!)
+  for (const sign of [1, -1]) {
+    for (let i = 0; i < 6; i++) {
+      const zPos = sign * (49 - i * 3.4)
+      const width = 0.65 + i * 0.42
+      const stripe = new THREE.Mesh(new THREE.PlaneGeometry(width, 0.42), whiteLineMat)
+      stripe.rotation.x = -Math.PI / 2
+      stripe.rotation.z = sign * 0.42
+      stripe.position.set(8.25 + i * 0.42, 0.028, zPos)
+      g.add(stripe)
+    }
+  }
+
+  // 5. Crisp Accent Exit Guidance Dashes curving down the entry ramp centerline
+  const entryCurve = new THREE.CatmullRomCurve3(entryPts)
+  for (let i = 2; i <= 11; i++) {
+    const t = i / 13
+    const p = entryCurve.getPoint(t)
+    const tan = entryCurve.getTangent(t)
+    const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.38, 2.2), accentLineMat)
+    dash.rotation.x = -Math.PI / 2
+    dash.rotation.z = -Math.atan2(tan.x, tan.z)
+    dash.position.set(p.x, 0.029, p.z)
+    g.add(dash)
+  }
+
+  // 6. Industrial yard concrete apron cleanly behind the off-ramp (x = 19.8 -> 42.5)
   const yardApron = new THREE.Mesh(
     new THREE.BoxGeometry(23, 0.14, 56),
     new THREE.MeshStandardMaterial({ color: '#453d4b', roughness: 0.88 }),
   )
-  yardApron.position.set(30.8, -0.05, 0)
+  yardApron.position.set(31.2, -0.055, 0)
   yardApron.receiveShadow = true
   g.add(yardApron)
 
@@ -152,8 +218,8 @@ export class DepotBay {
     this.stop = stop
     this.group.position.set(0, 0, stop.z)
 
-    // 1. Dedicated Curved Entry Off-Ramp + Straight Bay + Exit On-Ramp
-    this.group.add(createOffRampRoadMesh(stop.accentHex))
+    // 1. Seamless Continuous Highway Off-Ramp & On-Ramp System with Painted Gore Island
+    this.group.add(createSeamlessOffRampSystem(stop.accentHex))
 
     const accentGlowMat = new THREE.MeshStandardMaterial({
       color: stop.accentHex,
@@ -162,19 +228,18 @@ export class DepotBay {
       roughness: 0.35,
     })
 
-    // Colored architectural perimeter curb behind the depot yard
     const backCurb = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.55, 56), accentGlowMat)
-    backCurb.position.set(42.0, 0.28, 0)
+    backCurb.position.set(42.4, 0.28, 0)
     this.group.add(backCurb)
 
-    // 2. Hazard-striped Pull-In Bay Pad right under the gantry crane (x = 16.0)
+    // 2. Unloading Bay Pad CENTERED EXACTLY ON THE STOPPED TRUCK (z = -1.8, matching cab -7.1 .. trailer +3.6!)
     const padTex = createDepotPadTexture(stop.index, stop.shortLabel, stop.accentHex)
     const pad = new THREE.Mesh(
-      new THREE.PlaneGeometry(5.6, 15.5),
+      new THREE.PlaneGeometry(5.6, 14.4),
       new THREE.MeshStandardMaterial({ map: padTex, roughness: 0.76 }),
     )
     pad.rotation.x = -Math.PI / 2
-    pad.position.set(DEPOT_BAY_X, 0.04, 0)
+    pad.position.set(DEPOT_BAY_X, 0.032, -1.8)
     pad.receiveShadow = true
     this.group.add(pad)
 
@@ -184,12 +249,12 @@ export class DepotBay {
       opacity: 0.38,
       side: THREE.DoubleSide,
     })
-    const bayStrip = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 22), this.bayGlowMat)
+    const bayStrip = new THREE.Mesh(new THREE.PlaneGeometry(0.45, 20), this.bayGlowMat)
     bayStrip.rotation.x = -Math.PI / 2
-    bayStrip.position.set(12.9, 0.045, 0)
+    bayStrip.position.set(12.95, 0.035, -1.8)
     this.group.add(bayStrip)
 
-    // 3. Illuminated Vertical Depot Totem Pylon safely off to the side of the off-ramp
+    // 3. Illuminated Vertical Depot Totem Pylon safely off to the right of the ramp
     const totemTex = createDepotTotemTexture(stop.index, stop.shortLabel, stop.subtitle, stop.accentHex)
     const totemDark = new THREE.MeshStandardMaterial({ color: '#211b2c', roughness: 0.45, metalness: 0.35 })
     const totemFace = new THREE.MeshStandardMaterial({
@@ -213,7 +278,7 @@ export class DepotBay {
     totemBase.castShadow = true
     this.group.add(totemBase)
 
-    // 4. Container Drop Landing Pad (x = 23.2)
+    // 4. Container Drop Landing Pad (x = 23.2, aligned with crane z = 0)
     const dropPad = new THREE.Mesh(
       new THREE.BoxGeometry(4.6, 0.18, 8.4),
       new THREE.MeshStandardMaterial({ color: '#241e2e', roughness: 0.72 }),
@@ -229,7 +294,7 @@ export class DepotBay {
     this.deliveredAnchor.position.set(PAD_DROP_X, 0.15, 0)
     this.group.add(this.deliveredAnchor)
 
-    // 5. Color-Coded Industrial Steel Gantry Crane straddling OUTSIDE the bay (x=12.2 to x=27.2)
+    // 5. Color-Coded Industrial Steel Gantry Crane cleanly straddling bay (x = 12.2 .. 27.2)
     const craneAccent = new THREE.MeshStandardMaterial({
       color: stop.accentHex,
       roughness: 0.38,
@@ -269,7 +334,6 @@ export class DepotBay {
     bayLight.position.set(19.5, 7.6, 0)
     this.group.add(bayLight)
 
-    // Sliding trolley + telescoping cables + magnetic spreader
     this.trolley.position.set(DEPOT_BAY_X, craneHeight, 0.05)
     const trolleyBody = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.55, 5.2), craneDark)
     trolleyBody.castShadow = true
@@ -291,18 +355,18 @@ export class DepotBay {
     this.group.add(this.trolley)
     this.setSpreaderDrop(1.6)
 
-    // 6. Full-Color Kenney Industrial Warehouses & Yard Containers cleanly behind the crane (x = 34+)
+    // 6. Full-Color Kenney Industrial Warehouses & Yard Containers
     const mainBldg = assets.clone(stop.buildingModel as ModelKey, { targetHeight: 7.8 })
-    mainBldg.position.set(34.5, 0, -4.5)
+    mainBldg.position.set(34.8, 0, -4.5)
     mainBldg.rotation.y = -Math.PI / 2
     this.group.add(mainBldg)
 
     const fascia = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.65, 9.5), accentGlowMat)
-    fascia.position.set(30.1, 6.9, -4.5)
+    fascia.position.set(30.4, 6.9, -4.5)
     this.group.add(fascia)
 
     const secBldg = assets.clone(stop.secondaryBuildingModel as ModelKey, { targetHeight: 5.8 })
-    secBldg.position.set(34.5, 0, 12.0)
+    secBldg.position.set(34.8, 0, 12.0)
     secBldg.rotation.y = -Math.PI / 2
     this.group.add(secBldg)
 
@@ -310,7 +374,7 @@ export class DepotBay {
       const prop = assets.clone(stop.propModel as ModelKey, {
         targetHeight: stop.propModel === 'water-tower' ? 12.0 : 4.4,
       })
-      prop.position.set(32.5, 0, -18.0)
+      prop.position.set(32.8, 0, -18.0)
       this.group.add(prop)
     }
 
@@ -342,32 +406,33 @@ export class DepotBay {
     bgC2.rotation.y = Math.PI / 2
     this.group.add(bgC2)
 
-    // Safety divider island between main highway and straight bay (cleanly outside the entry/exit ramps!)
-    for (const bz of [-12, -6, 6, 12]) {
+    // Divider island safely between straight highway and straight bay (z = -12..+12)
+    for (const bz of [-11, -5, 5, 11]) {
       const barrier = assets.clone('construction-barrier', { targetHeight: 1.0 })
-      barrier.position.set(10.3, 0, bz)
+      barrier.position.set(10.5, 0, bz)
       barrier.rotation.y = Math.PI / 2
       this.group.add(barrier)
     }
 
-    // 7. Overhead Highway Exit Gantry 58m BEFORE the depot (right where the exit ramp begins!)
+    // 7. Overhead Highway Exit Gantry placed cleanly BEFORE the off-ramp gore (z = +76)!
+    // ZERO pillar inside the exit ramp crossing!
     const gantryGroup = new THREE.Group()
-    gantryGroup.position.set(0, 0, 58)
+    gantryGroup.position.set(0, 0, 76)
 
     const portalMat = new THREE.MeshStandardMaterial({ color: '#393446', metalness: 0.55, roughness: 0.45 })
-    for (const px of [-9.4, 9.4]) {
+    for (const px of [-9.6, 9.6]) {
       const post = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 9.2, 10), portalMat)
       post.position.set(px, 4.6, 0)
       post.castShadow = true
       gantryGroup.add(post)
     }
-    const crossTruss = new THREE.Mesh(new THREE.BoxGeometry(19.4, 0.45, 0.45), portalMat)
+    const crossTruss = new THREE.Mesh(new THREE.BoxGeometry(19.8, 0.45, 0.45), portalMat)
     crossTruss.position.set(0, 8.8, 0)
     crossTruss.castShadow = true
     gantryGroup.add(crossTruss)
 
     const kenneySign = assets.clone('sign-highway-wide', { targetHeight: 4.5 })
-    kenneySign.position.set(12.2, 0, 1.5)
+    kenneySign.position.set(13.2, 0, -18)
     gantryGroup.add(kenneySign)
 
     const signTex = createHighwaySignTexture(stop.index, stop.title, stop.subtitle, stop.accentHex)
@@ -425,9 +490,6 @@ export class DepotBay {
     this.setSpreaderDrop(1.6)
   }
 
-  /**
-   * Unloads container from truck trailer (DEPOT_BAY_X) onto depot pad (PAD_DROP_X).
-   */
   startUnload(container: THREE.Group, fast: boolean, onComplete: () => void): void {
     this.cancelActiveCrane()
     while (this.deliveredAnchor.children.length > 0) {
@@ -450,14 +512,8 @@ export class DepotBay {
     }
   }
 
-  /**
-   * Reverse crane animation when pressing "Back to Highway":
-   * Picks up the container from the depot pad (PAD_DROP_X), glides it smoothly back
-   * over the semi-truck flatbed (DEPOT_BAY_X), and lowers it cleanly onto the trailer!
-   */
   startReload(nextContainer: THREE.Group, onComplete: (loadedMesh: THREE.Group) => void): void {
     this.cancelActiveCrane()
-    // Remove previously parked container so it looks like the crane reloads fresh freight
     while (this.deliveredAnchor.children.length > 0) {
       this.deliveredAnchor.remove(this.deliveredAnchor.children[0])
     }
@@ -535,7 +591,6 @@ export class DepotBay {
         cb()
       }
     } else {
-      // REVERSE RELOAD: Pick up from PAD_DROP_X -> lift -> glide to DEPOT_BAY_X -> lower onto truck deck!
       if (t < 0.22) {
         const u = ease(t / 0.22)
         this.trolley.position.set(PAD_DROP_X, craneTopY, 0)

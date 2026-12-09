@@ -23,6 +23,7 @@ export type DrawerView =
 
 export interface DrawerFooterOpts {
   backLabel: string
+  canGoBackSection?: boolean
   nextActionLabel?: string
   nextStopId?: string
   nextProjectSlug?: string
@@ -61,10 +62,17 @@ export function renderDrawer(
     nextBtn = `<button type="button" class="btn btn-coral" data-deliver-project="${esc(footer.nextProjectSlug)}">${esc(footer.nextActionLabel)}</button>`
   }
 
+  const prevBtn = footer.canGoBackSection
+    ? `<button type="button" class="btn btn-paper" data-drawer-back>← Back</button>`
+    : ''
+
   return `
     ${content}
     <div class="drawer-foot">
-      <button type="button" class="btn btn-ink" data-close-drawer>${esc(footer.backLabel)}</button>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        ${prevBtn}
+        <button type="button" class="btn btn-ink" data-close-drawer>${esc(footer.backLabel)}</button>
+      </div>
       ${nextBtn}
     </div>
   `

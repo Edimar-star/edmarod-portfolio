@@ -5,6 +5,7 @@ import { statusColorHex } from '../services/status'
 import type { AssetLibrary, ModelKey } from '../highway/AssetLibrary'
 import type { AudioFX } from '../highway/AudioFX'
 import { createDynamicSkyDome, TIME_PRESETS, type DynamicSkyRig, type TimeOfDay } from '../highway/environment'
+import { SkyLife } from '../highway/skyLife'
 import { TruckRig } from '../highway/TruckRig'
 
 interface PortStation {
@@ -110,6 +111,7 @@ export class ProjectsPortWorld {
   private readonly camera: THREE.PerspectiveCamera
 
   private skyRig!: DynamicSkyRig
+  private skyLife!: SkyLife
   private hemiLight!: THREE.HemisphereLight
   private sunLight!: THREE.DirectionalLight
   private waterMat!: THREE.MeshStandardMaterial
@@ -194,6 +196,9 @@ export class ProjectsPortWorld {
     this.skyRig = createDynamicSkyDome(init)
     this.scene.add(this.skyRig.mesh)
 
+    this.skyLife = new SkyLife(220, 12, 10)
+    this.scene.add(this.skyLife.group)
+
     this.hemiLight = new THREE.HemisphereLight(init.hemiSky, init.hemiGround, init.hemiIntensity)
     this.scene.add(this.hemiLight)
 
@@ -217,6 +222,7 @@ export class ProjectsPortWorld {
   setTimeOfDay(tod: TimeOfDay): void {
     const p = TIME_PRESETS[tod]
     this.skyRig.applyPreset(p)
+    this.skyLife.setTimeOfDay(tod)
     if (this.scene.fog instanceof THREE.FogExp2) {
       this.scene.fog.color.set(p.fogColor)
       this.scene.fog.density = p.fogDensity
@@ -659,6 +665,7 @@ export class ProjectsPortWorld {
     if (this.mixer) this.mixer.update(dt)
     this.updateCourier(dt)
     this.updateSparks(dt)
+    this.skyLife.update(dt, this.elapsed, this.courierZ)
     this.updateVisualPulses()
     this.updateCamera(dt)
 

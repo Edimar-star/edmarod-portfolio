@@ -15,8 +15,15 @@ export class TruckRig {
   private readonly exhaustPuffs: { mesh: THREE.Mesh; life: number; vx: number; vy: number }[] = []
   private headSpotLight: THREE.SpotLight | null = null
   private headBeamMat: THREE.MeshBasicMaterial | null = null
+  private headLensMat: THREE.MeshStandardMaterial | null = null
+  private roofAmberMat: THREE.MeshStandardMaterial | null = null
+  private rearAmberLeftMat: THREE.MeshStandardMaterial | null = null
+  private rearAmberRightMat: THREE.MeshStandardMaterial | null = null
   private hornRingMesh: THREE.Mesh | null = null
   private hornRingLife = 0
+  private baseHeadSpot = 4.5
+  private baseHeadBeam = 0.15
+  headlightsOn = true
 
   private activeContainer: THREE.Group | null = null
   private activeContainerStopId: string | null = null
@@ -148,6 +155,7 @@ export class TruckRig {
       emissive: '#ffdf88',
       emissiveIntensity: 3.2,
     })
+    this.headLensMat = headMat
     const coneMat = new THREE.MeshBasicMaterial({
       color: '#ffe299',
       transparent: true,
@@ -199,6 +207,7 @@ export class TruckRig {
       emissive: '#f59e0b',
       emissiveIntensity: 2.4,
     })
+    this.roofAmberMat = amberMat
     for (const x of [-0.7, 0, 0.7]) {
       const m = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.08, 0.14), amberMat)
       m.position.set(x, 3.04, -3.45)
@@ -238,6 +247,7 @@ export class TruckRig {
     bumper.castShadow = true
     this.trailerPivot.add(bumper)
 
+    // Inner pair: Ruby-red brake lights; Outer pair: Glowing amber-yellow turn/marker lights!
     const brakeMat = new THREE.MeshStandardMaterial({
       color: '#ff2b45',
       emissive: '#ff1f3d',
@@ -245,11 +255,31 @@ export class TruckRig {
       roughness: 0.2,
     })
     this.brakeLightMats.push(brakeMat)
-    for (const x of [-0.94, -0.62, 0.62, 0.94]) {
+    for (const x of [-0.6, 0.6]) {
       const tail = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.15, 0.08), brakeMat)
       tail.position.set(x, 0.88, 6.64)
       this.trailerPivot.add(tail)
     }
+
+    this.rearAmberLeftMat = new THREE.MeshStandardMaterial({
+      color: '#fbbf24',
+      emissive: '#f59e0b',
+      emissiveIntensity: 1.5,
+      roughness: 0.2,
+    })
+    this.rearAmberRightMat = new THREE.MeshStandardMaterial({
+      color: '#fbbf24',
+      emissive: '#f59e0b',
+      emissiveIntensity: 1.5,
+      roughness: 0.2,
+    })
+    const amberLeft = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.15, 0.08), this.rearAmberLeftMat)
+    amberLeft.position.set(-0.96, 0.88, 6.64)
+    this.trailerPivot.add(amberLeft)
+
+    const amberRight = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.15, 0.08), this.rearAmberRightMat)
+    amberRight.position.set(0.96, 0.88, 6.64)
+    this.trailerPivot.add(amberRight)
 
     for (const zPos of [4.65, 5.75]) {
       for (const xPos of [-1.18, 1.18]) {
@@ -328,8 +358,25 @@ export class TruckRig {
   }
 
   setHeadlightStrength(spotIntensity: number, beamOpacity: number): void {
-    if (this.headSpotLight) this.headSpotLight.intensity = spotIntensity
-    if (this.headBeamMat) this.headBeamMat.opacity = beamOpacity
+    this.baseHeadSpot = spotIntensity
+    this.baseHeadBeam = beamOpacity
+    this.applyHeadlightsVisual()
+  }
+
+  setHeadlightsEnabled(on: boolean): void {
+    this.headlightsOn = on
+    this.applyHeadlightsVisual()
+  }
+
+  private applyHeadlightsVisual(): void {
+    const active = this.headlightsOn
+    // Even in Daytime, turning lights manually ON gives crisp visible headlights!
+    const spot = active ? Math.max(this.baseHeadSpot, 5.2) : 0
+    const beam = active ? Math.max(this.baseHeadBeam, 0.14) : 0
+    if (this.headSpotLight) this.headSpotLight.intensity = spot
+    if (this.headBeamMat) this.headBeamMat.opacity = beam
+    if (this.headLensMat) this.headLensMat.emissiveIntensity = active ? 3.6 : 0.08
+    if (this.roofAmberMat) this.roofAmberMat.emissiveIntensity = active ? 2.4 : 0.15
   }
 
   triggerHornPulse(): void {
@@ -381,6 +428,15 @@ export class TruckRig {
     const brakeIntensity = isBraking ? 4.4 : 1.25
     for (const mat of this.brakeLightMats) {
       mat.emissiveIntensity = THREE.MathUtils.lerp(mat.emissiveIntensity, brakeIntensity, Math.min(1, dt * 14))
+    }
+
+    // Amber turn signals flash dynamically when steering left/right!
+    const blinkWave = Math.sin(elapsed * 18) > 0 ? 4.8 : 0.45
+    if (this.rearAmberLeftMat) {
+      this.rearAmberLeftMat.emissiveIntensity = lateralVelocity < -2.2 ? blinkWave : 1.35
+    }
+    if (this.rearAmberRightMat) {
+      this.rearAmberRightMat.emissiveIntensity = lateralVelocity > 2.2 ? blinkWave : 1.35
     }
 
     this.exhaustTimer -= dt
