@@ -9,6 +9,7 @@ import {
   type DynamicSkyRig,
   type TimeOfDay,
 } from './environment'
+import { SkyLife } from './skyLife'
 import { HIGHWAY_STOPS, ROUTE_LOOP_LENGTH, type HighwayStop } from './stops'
 import { createHighwayAsphaltTexture } from './textures'
 import { TruckRig } from './TruckRig'
@@ -36,13 +37,18 @@ interface TrafficCar {
   halfL: number
   passedByPlayer: boolean
   yieldingTimer: number
-  yieldDir: -1 | 0 | 1
 }
 
-interface DeployToken {
-  mesh: THREE.Mesh
+interface HighwayToken {
+  kind: 'score' | 'turbo'
+  mesh: THREE.Group
   collected: boolean
   lane: number
+}
+
+interface SceneryChunkEntry {
+  group: THREE.Group
+  rightRoadside: THREE.Group
 }
 
 interface SparkParticle {
@@ -70,6 +76,9 @@ export interface HighwayHudSnapshot {
   speedKmh: number
   score: number
   combo: number
+  turboFuel: number
+  turboCooling: boolean
+  headlightsOn: boolean
   deliveredCount: number
   deliveredIds: string[]
   nearestStop: HighwayStop | null
@@ -81,6 +90,7 @@ export interface HighwayHudSnapshot {
   boosting: boolean
   sfxMuted: boolean
   musicEnabled: boolean
+  trackName: string
   timeOfDay: TimeOfDay
 }
 
@@ -104,10 +114,6 @@ function boxesOverlap(
   return Math.abs(ax - bx) < aHalfW + bHalfW && Math.abs(az - bz) < aHalfL + bHalfL
 }
 
-/**
- * Sculpted coastal dunes (left, strictly x <= -40) and inland mountain ridges
- * (right, strictly x >= +66) — GUARANTEED never to encroach on highway or depots!
- */
 function createCoastalRidgeChunk(side: -1 | 1, seed: number): THREE.Group {
   const g = new THREE.Group()
   const palette =
@@ -125,7 +131,6 @@ function createCoastalRidgeChunk(side: -1 | 1, seed: number): THREE.Group {
       flatShading: true,
     })
     const hill = new THREE.Mesh(geo, mat)
-    // Inner edge strictly clear: left x <= -58 + 17 = -41; right x >= 88 - 22 = +66
     const xBase = side === 1 ? 88 + i * 24 : -58 - i * 14
     hill.position.set(xBase + ((seed + i) % 3) * 4 * side, height * 0.4 - 1.0, -16 + i * 16)
     hill.rotation.y = (seed + i) * 0.8
@@ -146,6 +151,7 @@ export class HighwayGame {
   private readonly camera: THREE.PerspectiveCamera
 
   private skyRig!: DynamicSkyRig
+  private skyLife!: SkyLife
   private hemiLight!: THREE.HemisphereLight
   private sunLight!: THREE.DirectionalLight
   private rimLight!: THREE.DirectionalLight
@@ -159,12 +165,12 @@ export class HighwayGame {
   private truck!: TruckRig
   private readonly depots: DepotBay[] = []
 
-  // Pooled highway & coastal scenery
+  // Pooled highway & scenery
   private readonly roadChunks: THREE.Mesh[] = []
-  private readonly sceneryChunks: THREE.Group[] = []
+  private readonly sceneryChunks: SceneryChunkEntry[] = []
   private readonly windmillBlades: THREE.Object3D[] = []
   private readonly traffic: TrafficCar[] = []
-  private readonly tokens: DeployToken[] = []
+  private readonly tokens: HighwayToken[] = []
   private readonly sparks: SparkParticle[] = []
 
   // Gameplay & physics state
@@ -177,6 +183,8 @@ export class HighwayGame {
   private combo = 1
   private bestCombo = 1
   private comboTimer = 0
+  private turboFuel = 100
+  private turboCooldown = 0
   private shakeTime = 0
   private hornCooldown = 0
   private autopilot = false
@@ -234,6 +242,7 @@ export class HighwayGame {
     this.buildTokenPool()
     this.buildSparkPool()
     this.setTimeOfDay('sunset')
+    this.syncRightRoadsideVisibility()
     this.bindEvents()
 
     this.lastTime = performance.now()
@@ -247,6 +256,9 @@ export class HighwayGame {
 
     this.skyRig = createDynamicSkyDome(init)
     this.scene.add(this.skyRig.mesh)
+
+    this.skyLife = new SkyLife(360, 18, 14)
+    this.scene.add(this.skyLife.group)
 
     this.hemiLight = new THREE.HemisphereLight(init.hemiSky, init.hemiGround, init.hemiIntensity)
     this.scene.add(this.hemiLight)
@@ -274,6 +286,7 @@ export class HighwayGame {
     this.currentTime = tod
     const p = TIME_PRESETS[tod]
     this.skyRig.applyPreset(p)
+    this.skyLife.setTimeOfDay(tod)
 
     if (this.scene.fog instanceof THREE.FogExp2) {
       this.scene.fog.color.set(p.fogColor)
@@ -295,16 +308,20 @@ export class HighwayGame {
       this.oceanMat.color.set(p.oceanColor)
       this.oceanMat.emissive.set(p.oceanEmissive)
     }
-    if (this.sunReflectionMat) {
-      this.sunReflectionMat.opacity = p.reflectionOpacity
-    }
-    if (this.lampBulbMat) {
-      this.lampBulbMat.emissiveIntensity = p.lampBulbIntensity
-    }
+    if (this.sunReflectionMat) this.sunReflectionMat.opacity = p.reflectionOpacity
+    if (this.lampBulbMat) this.lampBulbMat.emissiveIntensity = p.lampBulbIntensity
     if (this.truck) {
       this.truck.setHeadlightStrength(p.headlightIntensity, p.headlightBeamOpacity)
+      this.truck.setHeadlightsEnabled(tod !== 'day')
     }
     this.renderer.toneMappingExposure = p.exposure
+  }
+
+  toggleHeadlights(): boolean {
+    const next = !this.truck.headlightsOn
+    this.truck.setHeadlightsEnabled(next)
+    this.callbacks.onEventToast(next ? '💡 TRUCK HEADLIGHTS ON' : '💡 TRUCK HEADLIGHTS OFF', 'gold')
+    return next
   }
 
   private buildHighwayWorld(): void {
@@ -379,21 +396,20 @@ export class HighwayGame {
       const chunk = new THREE.Group()
       chunk.position.set(0, 0, 40 - i * 40)
 
-      // FIXED: light-curved.glb arm extends toward -Z; rotating by -PI/2 points arm OVER the road (+X)!
+      // Left highway streetlight arm pointing INWARD over road (-PI/2)
       const leftLamp = this.assets.clone('light-curved', { targetHeight: 7.4 })
       leftLamp.position.set(-9.3, 0, 0)
       leftLamp.rotation.y = -Math.PI / 2
       chunk.add(leftLamp)
 
-      // Glowing bulb aligned cleanly inside the real curved lamp head overhang
       const bulbL = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 10), this.lampBulbMat)
       bulbL.position.set(-8.15, 7.12, 0)
       chunk.add(bulbL)
 
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.62, 39.6), railMat)
-      rail.position.set(-8.65, 0.55, 0)
-      rail.castShadow = true
-      chunk.add(rail)
+      const railL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.62, 39.6), railMat)
+      railL.position.set(-8.65, 0.55, 0)
+      railL.castShadow = true
+      chunk.add(railL)
 
       for (const pz of [-15, 5]) {
         const bollard = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.95, 0.16), postMat)
@@ -401,11 +417,11 @@ export class HighwayGame {
         chunk.add(bollard)
       }
 
-      // Coastal palms & oaks strictly outside the road (x <= -13.5)
+      // Left coastal palms & rocks snug to left shoulder
       for (let p = 0; p < 4; p++) {
         const pk = palmKeys[(i * 3 + p) % palmKeys.length]
         const palm = this.assets.clone(pk, { targetHeight: pk === 'tree_oak' ? 6.4 : 8.5 + (p % 3) * 2.1 })
-        palm.position.set(-13.8 - p * 4.8 - (i % 2) * 2.0, 0, -16 + p * 10.5)
+        palm.position.set(-13.6 - p * 4.6 - (i % 2) * 1.8, 0, -16 + p * 10.5)
         palm.rotation.y = (i * 1.3 + p * 2.1) % (Math.PI * 2)
         chunk.add(palm)
       }
@@ -426,9 +442,36 @@ export class HighwayGame {
       }
       chunk.add(createCoastalRidgeChunk(-1, i))
 
-      // Right-side sculpted mountain ridges & power towers strictly clear behind depots (x >= +56+)
-      chunk.add(createCoastalRidgeChunk(1, i + 5))
+      // Snug RIGHT-SIDE roadside trees, rocks, guardrail & streetlight (hidden automatically when overlapping a depot!)
+      const rightRoadside = new THREE.Group()
+      const rightLamp = this.assets.clone('light-curved', { targetHeight: 7.4 })
+      rightLamp.position.set(9.3, 0, 20)
+      rightLamp.rotation.y = Math.PI / 2
+      rightRoadside.add(rightLamp)
 
+      const bulbR = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 10), this.lampBulbMat)
+      bulbR.position.set(8.15, 7.12, 20)
+      rightRoadside.add(bulbR)
+
+      const railR = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.62, 39.6), railMat)
+      railR.position.set(8.65, 0.55, 0)
+      railR.castShadow = true
+      rightRoadside.add(railR)
+
+      for (let p = 0; p < 4; p++) {
+        const pk = palmKeys[(i + p + 1) % palmKeys.length]
+        const tree = this.assets.clone(pk, { targetHeight: pk === 'tree_oak' ? 6.8 : 8.8 + (p % 2) * 2.2 })
+        tree.position.set(13.2 + p * 4.8 + (i % 2) * 1.6, 0, -15 + p * 10.5)
+        tree.rotation.y = (i + p) * 1.4
+        rightRoadside.add(tree)
+      }
+      const rRock = this.assets.clone(rockKeys[i % rockKeys.length], { targetHeight: 2.3 })
+      rRock.position.set(16.5 + (i % 3) * 3, 0, i % 2 === 0 ? -8 : 10)
+      rightRoadside.add(rRock)
+      chunk.add(rightRoadside)
+
+      // Distant background ridges & power pylons behind depots
+      chunk.add(createCoastalRidgeChunk(1, i + 5))
       if (i % 2 === 0) {
         const pole = this.assets.clone('electricity-pole-wide', { targetHeight: 16.5 })
         pole.position.set(56, 0, 0)
@@ -436,16 +479,16 @@ export class HighwayGame {
         chunk.add(pole)
       }
 
-      for (let p = 0; p < 3; p++) {
-        const pk = palmKeys[(i + p + 1) % palmKeys.length]
-        const tree = this.assets.clone(pk, { targetHeight: pk === 'tree_oak' ? 7.2 : 9.6 })
-        tree.position.set(49 + p * 6.5, 0, -14 + p * 14)
-        tree.rotation.y = (i + p) * 1.4
-        chunk.add(tree)
-      }
-
       this.scene.add(chunk)
-      this.sceneryChunks.push(chunk)
+      this.sceneryChunks.push({ group: chunk, rightRoadside })
+    }
+  }
+
+  private syncRightRoadsideVisibility(): void {
+    for (const sc of this.sceneryChunks) {
+      const cz = sc.group.position.z
+      const nearAnyDepot = HIGHWAY_STOPS.some((stop) => Math.abs(cz - stop.z) < 86)
+      sc.rightRoadside.visible = !nearAnyDepot
     }
   }
 
@@ -480,28 +523,45 @@ export class HighwayGame {
       model.rotation.y = Math.PI
       wrapper.add(model)
 
-      const tailZ = isDelivery ? 2.45 : 2.02
-      for (const side of [-0.62, 0.62]) {
-        const tail = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.14, 0.08), tailMat)
-        tail.position.set(side, 0.68, tailZ)
+      // Compute EXACT scaled bounding box so taillights & blinkers sit FLUSH on every car size!
+      wrapper.updateMatrixWorld(true)
+      const box = new THREE.Box3().setFromObject(model)
+      const size = new THREE.Vector3()
+      box.getSize(size)
+      const flushZ = box.max.z - 0.03
+      const lampY = Math.max(0.45, size.y * 0.4)
+      const innerX = Math.max(0.32, (size.x * 0.5) * 0.56)
+      const outerX = Math.max(0.48, (size.x * 0.5) * 0.8)
+
+      for (const side of [-innerX, innerX]) {
+        const tail = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.12, 0.06), tailMat)
+        tail.position.set(side, lampY, flushZ)
         wrapper.add(tail)
       }
 
-      // Amber turn signal blinker indicators (flash when yielding to player's air horn!)
       const blinkerMat = new THREE.MeshStandardMaterial({
         color: '#fbbf24',
         emissive: '#f59e0b',
         emissiveIntensity: 0,
       })
-      for (const side of [-0.88, 0.88]) {
-        const blink = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, 0.12), blinkerMat)
-        blink.position.set(side, 0.68, tailZ + 0.01)
+      for (const side of [-outerX, outerX]) {
+        const blink = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.12, 0.06), blinkerMat)
+        blink.position.set(side, lampY, flushZ)
         wrapper.add(blink)
       }
 
+      // Strictly collect ONLY the 4 real axle wheels (exclude SUV's rear-door spare tire `wheel-back`!)
       const wheels: THREE.Object3D[] = []
       model.traverse((obj) => {
-        if (obj.name.toLowerCase().includes('wheel')) wheels.push(obj)
+        const n = obj.name.toLowerCase()
+        if (
+          n === 'wheel-front-left' ||
+          n === 'wheel-front-right' ||
+          n === 'wheel-back-left' ||
+          n === 'wheel-back-right'
+        ) {
+          wheels.push(obj)
+        }
       })
 
       const lane = i % 3
@@ -518,39 +578,60 @@ export class HighwayGame {
         targetX: LANE_X[lane],
         baseSpeed,
         speed: baseSpeed,
-        halfW: 1.0,
-        halfL: isDelivery ? 2.55 : 2.15,
+        halfW: Math.min(1.05, size.x * 0.48),
+        halfL: Math.min(2.65, size.z * 0.48),
         passedByPlayer: false,
         yieldingTimer: 0,
-        yieldDir: 0,
       })
     }
   }
 
   private buildTokenPool(): void {
-    const geo = new THREE.OctahedronGeometry(0.68, 0)
-    const mat = new THREE.MeshStandardMaterial({
+    const scoreGeo = new THREE.OctahedronGeometry(0.66, 0)
+    const scoreMat = new THREE.MeshStandardMaterial({
       color: '#fde047',
       emissive: '#f59e0b',
-      emissiveIntensity: 1.6,
+      emissiveIntensity: 1.65,
       metalness: 0.45,
       roughness: 0.2,
     })
 
-    for (let i = 0; i < 7; i++) {
-      const mesh = new THREE.Mesh(geo, mat)
+    const turboCoreGeo = new THREE.OctahedronGeometry(0.56, 0)
+    const turboRingGeo = new THREE.TorusGeometry(0.82, 0.1, 8, 20)
+    const turboMat = new THREE.MeshStandardMaterial({
+      color: '#38bdf8',
+      emissive: '#06b6d4',
+      emissiveIntensity: 2.2,
+      metalness: 0.4,
+      roughness: 0.15,
+    })
+
+    // 7 Gold Score Tokens + 2 Cyan Turbo Refill Tokens (~78% Score / ~22% Turbo!)
+    for (let i = 0; i < 9; i++) {
+      const isTurbo = i === 3 || i === 7
+      const holder = new THREE.Group()
+      if (isTurbo) {
+        const core = new THREE.Mesh(turboCoreGeo, turboMat)
+        core.scale.set(0.85, 1.35, 0.85)
+        const ring = new THREE.Mesh(turboRingGeo, turboMat)
+        holder.add(core, ring)
+      } else {
+        const mesh = new THREE.Mesh(scoreGeo, scoreMat)
+        mesh.castShadow = true
+        holder.add(mesh)
+      }
+
       const lane = (i * 2 + 1) % 3
-      mesh.position.set(LANE_X[lane], 1.35, this.truckZ - 55 - i * 44)
-      mesh.castShadow = true
-      this.scene.add(mesh)
-      this.tokens.push({ mesh, collected: false, lane })
+      holder.position.set(LANE_X[lane], 1.38, this.truckZ - 55 - i * 40)
+      this.scene.add(holder)
+      this.tokens.push({ kind: isTurbo ? 'turbo' : 'score', mesh: holder, collected: false, lane })
     }
   }
 
   private buildSparkPool(): void {
     const geo = new THREE.BoxGeometry(0.22, 0.22, 0.22)
-    const mat = new THREE.MeshBasicMaterial({ color: '#fde047' })
     for (let i = 0; i < 32; i++) {
+      const mat = new THREE.MeshBasicMaterial({ color: '#fde047' })
       const mesh = new THREE.Mesh(geo, mat)
       mesh.visible = false
       this.scene.add(mesh)
@@ -558,10 +639,11 @@ export class HighwayGame {
     }
   }
 
-  private spawnSparks(x: number, y: number, z: number, count = 16): void {
+  private spawnSparks(x: number, y: number, z: number, count = 16, hex = '#fde047'): void {
     let spawned = 0
     for (const s of this.sparks) {
       if (s.life > 0) continue
+      ;(s.mesh.material as THREE.MeshBasicMaterial).color.set(hex)
       s.mesh.position.set(x, y, z)
       s.mesh.visible = true
       s.vx = (Math.random() - 0.5) * 16
@@ -573,10 +655,6 @@ export class HighwayGame {
     }
   }
 
-  /**
-   * Blasts the semi-truck dual-tone Air Horn (H) and makes any NPC vehicle directly ahead
-   * flash its turn signals and move into an adjacent open lane so you can pass!
-   */
   honkHorn(): void {
     this.audio.unlock()
     if (this.hornCooldown > 0) return
@@ -591,7 +669,6 @@ export class HighwayGame {
       const ahead = this.truckZ - car.group.position.z
       const dx = Math.abs(this.truckX - car.group.position.x)
       if (ahead > 2 && ahead < 70 && dx < 3.0) {
-        // Check adjacent lanes (prefer moving away from center or into whichever lane is clear)
         const candidates: number[] = []
         if (car.lane > 0) candidates.push(car.lane - 1)
         if (car.lane < 2) candidates.push(car.lane + 1)
@@ -608,13 +685,11 @@ export class HighwayGame {
         }
 
         if (chosen !== null) {
-          car.yieldDir = chosen > car.lane ? 1 : -1
           car.lane = chosen
           car.targetX = LANE_X[chosen]
           car.yieldingTimer = 1.4
           yieldedAny = true
         } else {
-          // Both adjacent lanes busy -> car speeds up slightly to give breathing room!
           car.speed = Math.min(car.baseSpeed + 7, 25)
           car.yieldingTimer = 1.0
         }
@@ -640,9 +715,7 @@ export class HighwayGame {
     if (!telemetry) return
     const allOk = Object.values(telemetry.services).every((s) => s.status === 'operational')
     const portBay = this.depots.find((d) => d.stop.opensWorld === 'port')
-    if (portBay) {
-      portBay.setTelemetryColor(allOk ? '#22c55e' : '#f59e0b')
-    }
+    if (portBay) portBay.setTelemetryColor(allOk ? '#22c55e' : '#f59e0b')
   }
 
   toggleAutopilot(): boolean {
@@ -670,6 +743,8 @@ export class HighwayGame {
     this.combo = 1
     this.bestCombo = 1
     this.comboTimer = 0
+    this.turboFuel = 100
+    this.turboCooldown = 0
     this.shakeTime = 0
     this.dockCooldown = 2.0
     this.lastDockedStopId = null
@@ -696,7 +771,7 @@ export class HighwayGame {
     this.truck.resetPose()
     this.truck.loadContainerForStop(bay.stop)
     this.truckX = 4.2
-    this.truckZ = bay.stop.z + 64
+    this.truckZ = bay.stop.z + 70
     this.speed = 28
     this.lateralVel = 0
     this.repositionWorldAroundTruck()
@@ -707,7 +782,7 @@ export class HighwayGame {
   dockNearestStop(): boolean {
     if (this.mode !== 'driving' || this.dockCooldown > 0) return false
     const { bay, dist } = this.findNearestBay()
-    if (!bay || dist > 84) return false
+    if (!bay || dist > 86) return false
     if (bay.stop.id === this.lastDockedStopId && dist < 50) return false
     this.beginDocking(bay, false)
     return true
@@ -721,26 +796,20 @@ export class HighwayGame {
     this.lastDockedStopId = bay.stop.id
     this.dockFast = fast
     this.truck.loadContainerForStop(bay.stop)
-
-    // Ensure enough lead-in distance before starting the smooth S-curve into the off-ramp
-    if (this.truckZ < bay.stop.z + 30) {
-      this.truckZ = bay.stop.z + 44
+    if (this.truckZ < bay.stop.z + 32) {
+      this.truckZ = bay.stop.z + 48
     }
     this.startEntrySpline(bay, fast)
   }
 
-  /**
-   * Builds a true tangent-aligned CatmullRomCurve3 S-bend following the paved off-ramp
-   * so the semi-truck physically turns its nose and trailer smoothly into the bay!
-   */
   private startEntrySpline(bay: DepotBay, fast: boolean): void {
     const sz = bay.stop.z
-    const startZ = Math.max(this.truckZ, sz + 38)
+    const startZ = Math.max(this.truckZ, sz + 44)
     const curve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(this.truckX, 0, startZ),
-      new THREE.Vector3(THREE.MathUtils.lerp(this.truckX, 11.4, 0.6), 0, sz + 44),
-      new THREE.Vector3(DEPOT_BAY_X - 0.8, 0, sz + 26),
-      new THREE.Vector3(DEPOT_BAY_X, 0, sz + 14),
+      new THREE.Vector3(THREE.MathUtils.lerp(this.truckX, 10.6, 0.55), 0, sz + 48),
+      new THREE.Vector3(DEPOT_BAY_X - 0.6, 0, sz + 26),
+      new THREE.Vector3(DEPOT_BAY_X, 0, sz + 12),
       new THREE.Vector3(DEPOT_BAY_X, 0, sz - 2.4),
     ])
     this.activeSpline = {
@@ -752,19 +821,24 @@ export class HighwayGame {
     this.mode = 'docking-curve'
   }
 
+  /**
+   * Collinear straight-ahead exit anchors at `(LANE_X[2], sz - 60)` AND `(LANE_X[2], sz - 76)`
+   * guarantee tangent is mathematically `(0, 0, -1)` (`0.00°` yaw) at u = 1 — ZERO visual snap!
+   */
   private startExitSpline(bay: DepotBay): void {
     const sz = bay.stop.z
     const curve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(DEPOT_BAY_X, 0, sz - 2.4),
       new THREE.Vector3(DEPOT_BAY_X, 0, sz - 18),
-      new THREE.Vector3(DEPOT_BAY_X - 1.2, 0, sz - 32),
-      new THREE.Vector3(9.6, 0, sz - 48),
-      new THREE.Vector3(LANE_X[2], 0, sz - 64),
+      new THREE.Vector3(DEPOT_BAY_X - 1.4, 0, sz - 32),
+      new THREE.Vector3(8.8, 0, sz - 48),
+      new THREE.Vector3(LANE_X[2], 0, sz - 62),
+      new THREE.Vector3(LANE_X[2], 0, sz - 78),
     ])
     this.activeSpline = {
       curve,
       progress: 0,
-      duration: 2.3,
+      duration: 2.9,
       prevYaw: 0,
     }
     this.mode = 'exiting-curve'
@@ -783,7 +857,7 @@ export class HighwayGame {
     const nextStop = this.getNextUpcomingStop(45)
 
     for (const car of this.traffic) {
-      if (Math.abs(car.group.position.z - this.truckZ) < 90) {
+      if (Math.abs(car.group.position.z - this.truckZ) < 100) {
         this.respawnTrafficCar(car)
       }
     }
@@ -840,8 +914,9 @@ export class HighwayGame {
       this.roadChunks[i].position.z = baseZ + 120 - i * 40
     }
     for (let i = 0; i < this.sceneryChunks.length; i++) {
-      this.sceneryChunks[i].position.z = baseZ + 80 - i * 40
+      this.sceneryChunks[i].group.position.z = baseZ + 80 - i * 40
     }
+    this.syncRightRoadsideVisibility()
     for (let i = 0; i < this.traffic.length; i++) {
       const car = this.traffic[i]
       car.lane = i % 3
@@ -853,20 +928,17 @@ export class HighwayGame {
     }
   }
 
-  /**
-   * 100% INVISIBLE seamless loop wrap: shifts truck, camera, traffic, tokens, and
-   * pooled chunks identically by +ROUTE_LOOP_LENGTH on the same frame — zero jump!
-   */
   private seamlessWrapRoute(): void {
     const shift = ROUTE_LOOP_LENGTH
     this.truckZ += shift
     this.camPos.z += shift
     this.camLook.z += shift
     for (const r of this.roadChunks) r.position.z += shift
-    for (const s of this.sceneryChunks) s.position.z += shift
+    for (const s of this.sceneryChunks) s.group.position.z += shift
     for (const c of this.traffic) c.group.position.z += shift
     for (const t of this.tokens) t.mesh.position.z += shift
     this.lastDockedStopId = null
+    this.syncRightRoadsideVisibility()
   }
 
   private tick = (now: number): void => {
@@ -880,6 +952,7 @@ export class HighwayGame {
 
     if (this.dockCooldown > 0) this.dockCooldown = Math.max(0, this.dockCooldown - dt)
     if (this.hornCooldown > 0) this.hornCooldown = Math.max(0, this.hornCooldown - dt)
+    if (this.turboCooldown > 0) this.turboCooldown = Math.max(0, this.turboCooldown - dt)
     if (this.comboTimer > 0) {
       this.comboTimer -= dt
       if (this.comboTimer <= 0) this.combo = 1
@@ -904,13 +977,13 @@ export class HighwayGame {
         break
     }
 
-    // Live RPM diesel engine & turbo sound!
     this.audio.updateEngine(this.speed, boosting, !this.paused && this.mode !== 'crashed')
 
     this.updatePooledCorridor()
     this.updateTraffic(dt)
     this.updateTokens(dt)
     this.updateSparks(dt)
+    this.skyLife.update(dt, this.elapsed, this.truckZ)
     for (const bay of this.depots) bay.update(dt, this.elapsed)
     for (const mill of this.windmillBlades) mill.rotation.y += dt * 0.14
 
@@ -933,11 +1006,23 @@ export class HighwayGame {
 
     const accelPressed = this.keys.has('KeyW') || this.keys.has('ArrowUp')
     const brakePressed = this.keys.has('KeyS') || this.keys.has('ArrowDown') || this.touchBrake
-    const boostPressed =
+    const wantsBoost =
       this.keys.has('Space') || this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.touchBoost
 
     if (Math.abs(manualSteer) > 0.1 && this.autopilot) {
       this.autopilot = false
+    }
+
+    // Turbo fuel + cooldown management!
+    const canBoost = !this.autopilot && wantsBoost && this.turboCooldown <= 0 && this.turboFuel > 1
+    if (canBoost) {
+      this.turboFuel = Math.max(0, this.turboFuel - 32 * dt)
+      if (this.turboFuel <= 0) {
+        this.turboCooldown = 1.9
+        this.callbacks.onEventToast('TURBO RECHARGING · GRAB CYAN CELLS ⚡', 'coral')
+      }
+    } else if (this.turboCooldown <= 0 && this.turboFuel < 100) {
+      this.turboFuel = Math.min(100, this.turboFuel + 10.5 * dt)
     }
 
     let steerInput = manualSteer
@@ -950,8 +1035,8 @@ export class HighwayGame {
       targetSpeed = plan.targetSpeed
       autoBraking = plan.braking
     } else {
-      if (boostPressed) targetSpeed = 42
-      else if (accelPressed) targetSpeed = 34
+      if (canBoost) targetSpeed = 43
+      else if (accelPressed) targetSpeed = 33
       else if (brakePressed) targetSpeed = 11
     }
 
@@ -972,12 +1057,11 @@ export class HighwayGame {
 
     const maxRightX = inOffRampEntrance ? 10.5 : 5.15
 
-    const desiredLatVel = steerInput * (boostPressed ? 14.0 : 12.2)
+    const desiredLatVel = steerInput * (canBoost ? 14.0 : 12.2)
     this.lateralVel = THREE.MathUtils.lerp(this.lateralVel, desiredLatVel, Math.min(1, dt * 13))
     this.truckX = THREE.MathUtils.clamp(this.truckX + this.lateralVel * dt, -5.15, maxRightX)
     this.truckZ -= this.speed * dt
 
-    // Seamless invisible wrap when passing end of route!
     if (this.truckZ < -ROUTE_LOOP_LENGTH) {
       this.seamlessWrapRoute()
     }
@@ -992,15 +1076,11 @@ export class HighwayGame {
     this.score += this.speed * dt * 0.85
 
     this.truck.group.position.set(this.truckX, 0, this.truckZ)
-    // Smoothly return truck yaw to 0 on straight highway
     this.truck.group.rotation.y = THREE.MathUtils.lerp(this.truck.group.rotation.y, 0, Math.min(1, dt * 8))
-    this.truck.update(dt, this.speed, this.lateralVel, isBraking, boostPressed && !this.autopilot, this.elapsed)
-    return boostPressed && !this.autopilot
+    this.truck.update(dt, this.speed, this.lateralVel, isBraking, canBoost, this.elapsed)
+    return canBoost
   }
 
-  /**
-   * Follows the smooth off-ramp CatmullRomCurve3 with REAL tangent heading rotation & trailer articulation!
-   */
   private updateDockingCurve(dt: number): void {
     if (!this.activeDepot || !this.activeSpline) {
       this.mode = 'driving'
@@ -1008,12 +1088,10 @@ export class HighwayGame {
     }
     const sp = this.activeSpline
     sp.progress = Math.min(1, sp.progress + dt / sp.duration)
-    // Smooth ease-out deceleration into the unloading pad
     const u = 1 - Math.pow(1 - sp.progress, 2.2)
 
     const pos = sp.curve.getPoint(u)
     const tangent = sp.curve.getTangent(u).normalize()
-    // Forward direction of TruckRig is -Z, so yaw = atan2(-tangent.x, -tangent.z)
     const headingYaw = Math.atan2(-tangent.x, -tangent.z)
     const yawRate = (headingYaw - sp.prevYaw) / Math.max(dt, 0.001)
     sp.prevYaw = headingYaw
@@ -1056,9 +1134,6 @@ export class HighwayGame {
     }
   }
 
-  /**
-   * Follows the smooth exit on-ramp CatmullRomCurve3 with REAL heading rotation back onto the highway!
-   */
   private updateExitingCurve(dt: number): void {
     if (!this.activeSpline) {
       this.activeDepot = null
@@ -1067,8 +1142,8 @@ export class HighwayGame {
     }
     const sp = this.activeSpline
     sp.progress = Math.min(1, sp.progress + dt / sp.duration)
-    // Smooth ease-in acceleration out of the bay onto the highway!
-    const u = Math.pow(sp.progress, 1.45)
+    // Smooth ease-in-out acceleration ending at cruise velocity with 0.00° collinear heading!
+    const u = sp.progress * sp.progress * (3 - 2 * sp.progress) * 0.35 + sp.progress * 0.65
 
     const pos = sp.curve.getPoint(u)
     const tangent = sp.curve.getTangent(u).normalize()
@@ -1078,19 +1153,19 @@ export class HighwayGame {
 
     const dx = pos.x - this.truckX
     const dz = pos.z - this.truckZ
-    this.speed = Math.min(28, Math.hypot(dx, dz) / Math.max(dt, 0.001))
+    this.speed = THREE.MathUtils.lerp(this.speed, Math.min(26, Math.hypot(dx, dz) / Math.max(dt, 0.001)), Math.min(1, dt * 8))
     this.truckX = pos.x
     this.truckZ = pos.z
 
     this.truck.group.position.set(this.truckX, 0, this.truckZ)
     this.truck.group.rotation.y = headingYaw
-    this.truck.update(dt, this.speed, -yawRate * 10, false, false, this.elapsed)
+    this.truck.update(dt, this.speed, -yawRate * 8, false, false, this.elapsed)
 
     if (sp.progress >= 1) {
       this.activeSpline = null
-      this.truck.group.rotation.y = 0
       this.truckX = LANE_X[2]
-      this.speed = 25
+      this.speed = 26
+      this.lateralVel = 0
       this.activeDepot = null
       this.mode = 'driving'
     }
@@ -1165,15 +1240,21 @@ export class HighwayGame {
     }
 
     const scenerySpan = this.sceneryChunks.length * chunkLen
+    let sceneryMoved = false
     for (const s of this.sceneryChunks) {
-      if (s.position.z > this.truckZ + 90) s.position.z -= scenerySpan
-      else if (s.position.z < this.truckZ - scenerySpan + 90) s.position.z += scenerySpan
+      if (s.group.position.z > this.truckZ + 90) {
+        s.group.position.z -= scenerySpan
+        sceneryMoved = true
+      } else if (s.group.position.z < this.truckZ - scenerySpan + 90) {
+        s.group.position.z += scenerySpan
+        sceneryMoved = true
+      }
     }
+    if (sceneryMoved) this.syncRightRoadsideVisibility()
   }
 
   private updateTraffic(dt: number): void {
     for (const car of this.traffic) {
-      // Smooth lateral lane-change movement when yielding to the player's air horn!
       const dxTarget = car.targetX - car.group.position.x
       if (Math.abs(dxTarget) > 0.04) {
         const stepX = Math.sign(dxTarget) * Math.min(Math.abs(dxTarget), dt * 6.8)
@@ -1184,7 +1265,6 @@ export class HighwayGame {
         car.group.rotation.y = THREE.MathUtils.lerp(car.group.rotation.y, 0, Math.min(1, dt * 10))
       }
 
-      // Flash amber turn signals while yielding!
       if (car.yieldingTimer > 0) {
         car.yieldingTimer -= dt
         car.blinkerMat.emissiveIntensity = Math.sin(this.elapsed * 22) > 0 ? 4.5 : 0.2
@@ -1192,7 +1272,6 @@ export class HighwayGame {
         car.blinkerMat.emissiveIntensity = 0
       }
 
-      // Lane-following braking AI so NPC cars NEVER overlap each other
       let desiredSpeed = this.mode === 'crashed' ? 0 : car.baseSpeed
       let closestLeadGap = Infinity
       let closestLeadSpeed = car.baseSpeed
@@ -1259,7 +1338,6 @@ export class HighwayGame {
           this.audio.playNearMiss(this.combo)
           this.callbacks.onEventToast(`NEAR MISS! +${pts}  (×${this.combo})`, 'gold')
         } else {
-          // Subtle passing traffic Doppler whoosh even on wider overtakes!
           this.audio.playPassWhoosh()
         }
       }
@@ -1318,8 +1396,8 @@ export class HighwayGame {
 
   private updateTokens(dt: number): void {
     for (const tok of this.tokens) {
-      tok.mesh.rotation.y += dt * 2.4
-      tok.mesh.position.y = 1.35 + Math.sin(this.elapsed * 3.5 + tok.mesh.position.z * 0.1) * 0.25
+      tok.mesh.rotation.y += dt * (tok.kind === 'turbo' ? 3.4 : 2.4)
+      tok.mesh.position.y = 1.38 + Math.sin(this.elapsed * 3.5 + tok.mesh.position.z * 0.1) * 0.25
 
       if (!tok.collected && this.mode === 'driving') {
         const dx = Math.abs(this.truckX - tok.mesh.position.x)
@@ -1327,17 +1405,26 @@ export class HighwayGame {
         if (dx < 2.25 && dz < 4.8) {
           tok.collected = true
           tok.mesh.visible = false
-          const pts = 100 * this.combo
-          this.score += pts
-          this.audio.playToken()
-          this.spawnSparks(tok.mesh.position.x, 1.4, tok.mesh.position.z, 10)
-          this.callbacks.onEventToast(`DEPLOY TOKEN +${pts}`, 'emerald')
+          if (tok.kind === 'turbo') {
+            this.turboFuel = Math.min(100, this.turboFuel + 45)
+            this.turboCooldown = 0
+            this.score += 50
+            this.audio.playTurboToken()
+            this.spawnSparks(tok.mesh.position.x, 1.4, tok.mesh.position.z, 14, '#38bdf8')
+            this.callbacks.onEventToast('⚡ TURBO CELL +45% FUEL!', 'emerald')
+          } else {
+            const pts = 100 * this.combo
+            this.score += pts
+            this.audio.playToken()
+            this.spawnSparks(tok.mesh.position.x, 1.4, tok.mesh.position.z, 10, '#fde047')
+            this.callbacks.onEventToast(`DEPLOY TOKEN +${pts}`, 'gold')
+          }
         }
       }
 
       if (tok.mesh.position.z > this.truckZ + 22) {
         tok.lane = Math.floor(Math.random() * 3)
-        tok.mesh.position.set(LANE_X[tok.lane], 1.35, this.truckZ - 190 - Math.random() * 110)
+        tok.mesh.position.set(LANE_X[tok.lane], 1.38, this.truckZ - 190 - Math.random() * 115)
         tok.collected = false
         tok.mesh.visible = true
       }
@@ -1416,7 +1503,7 @@ export class HighwayGame {
     const eligibleNear =
       this.dockCooldown <= 0 &&
       nearestBay !== null &&
-      nearestDistance < 80 &&
+      nearestDistance < 82 &&
       nearestBay.stop.id !== this.lastDockedStopId
 
     const isMovingMode = this.mode === 'driving' || this.mode === 'docking-curve' || this.mode === 'exiting-curve'
@@ -1426,6 +1513,9 @@ export class HighwayGame {
       speedKmh: rawKmh,
       score: Math.round(this.score),
       combo: this.combo,
+      turboFuel: Math.round(this.turboFuel),
+      turboCooling: this.turboCooldown > 0,
+      headlightsOn: this.truck.headlightsOn,
       deliveredCount: deliveredIds.length,
       deliveredIds,
       nearestStop: eligibleNear ? nearestBay!.stop : null,
@@ -1437,6 +1527,7 @@ export class HighwayGame {
       boosting: this.mode === 'driving' && this.speed > 35,
       sfxMuted: this.audio.sfxMuted,
       musicEnabled: this.audio.musicEnabled,
+      trackName: this.audio.getCurrentTrack().name,
       timeOfDay: this.currentTime,
     })
   }
@@ -1455,14 +1546,13 @@ export class HighwayGame {
       this.toggleAutopilot()
     } else if (e.code === 'KeyH') {
       this.honkHorn()
+    } else if (e.code === 'KeyL') {
+      this.toggleHeadlights()
     }
   }
 
   private readonly onKeyUp = (e: KeyboardEvent): void => {
-    // Prevent Space keyup from triggering any focused HUD button!
-    if (e.code === 'Space' && !this.paused) {
-      e.preventDefault()
-    }
+    if (e.code === 'Space' && !this.paused) e.preventDefault()
     this.keys.delete(e.code)
   }
 
