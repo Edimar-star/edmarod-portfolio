@@ -40,7 +40,7 @@ export const PROFILE = {
   statusUrl: 'https://status.edmarod.com',
   summary:
     'Software Engineer with experience in backend development, enterprise applications, ERP systems, fintech integrations, and cloud-based data solutions. Skilled in Python, Django, JavaScript, and AWS, building REST APIs, automating industrial & financial workflows, and operating production cloud platforms.',
-  languages: ['Spanish (Native)', 'English (B2)'],
+  languages: ['English (B2)'],
   experience: [
     {
       company: 'Energía Solar',
