@@ -255,6 +255,7 @@ app.innerHTML = `
 
     <div id="drawer-backdrop" class="drawer-backdrop"></div>
     <aside id="drawer-sheet" class="drawer-sheet" aria-hidden="true"></aside>
+    <button type="button" id="btn-restore-drawer" class="restore-drawer-pill" aria-hidden="true">📦 Show Package Panel</button>
   </div>
 `
 
@@ -315,6 +316,7 @@ const btnCraneGrab = document.getElementById('btn-crane-grab')!
 
 const drawerBackdrop = document.getElementById('drawer-backdrop')!
 const drawerSheet = document.getElementById('drawer-sheet')!
+const btnRestoreDrawer = document.getElementById('btn-restore-drawer')!
 
 const sharedAudio = new AudioFX()
 let telemetry: EcosystemTelemetry | null = null
@@ -330,6 +332,7 @@ let currentDrawerProject: Project | undefined
 let drawerMode: DrawerDisplayMode = 'conveyor'
 let drawerPackageIndex = 0
 let drawerPackageCount = 0
+let drawerPeekHidden = false
 let selectedCategory = 'all'
 let craneInspectedSlugs: string[] = []
 const drawerHistory: DrawerView[] = []
@@ -445,8 +448,11 @@ function switchWorld(target: ActiveWorld, scanSlugAfter?: string): void {
   highwayGame?.setUserPaused(false)
   drawerHistory.length = 0
   currentDrawerView = null
-  drawerSheet.classList.remove('is-open')
-  drawerBackdrop.classList.remove('is-open')
+  drawerPeekHidden = false
+  drawerSheet.classList.remove('is-open', 'is-machine-mode', 'is-peek-hidden')
+  drawerBackdrop.classList.remove('is-open', 'is-machine-mode')
+  btnRestoreDrawer.classList.remove('is-visible')
+  btnRestoreDrawer.setAttribute('aria-hidden', 'true')
 
   worldFade.classList.add('is-active')
   window.setTimeout(() => {
@@ -517,10 +523,16 @@ function renderCurrentDrawer(trigger3DDispense = false): void {
   drawerPackageCount = rendered.packageCount
   drawerPackageIndex = rendered.activeIndex
 
+  const isMachineView = drawerMode === 'conveyor' && currentDrawerView.kind !== 'projects-all'
   drawerSheet.innerHTML = rendered.html
+  drawerSheet.classList.toggle('is-machine-mode', isMachineView)
+  drawerSheet.classList.toggle('is-peek-hidden', drawerPeekHidden)
   drawerSheet.classList.add('is-open')
-  drawerSheet.setAttribute('aria-hidden', 'false')
-  drawerBackdrop.classList.add('is-open')
+  drawerSheet.setAttribute('aria-hidden', drawerPeekHidden ? 'true' : 'false')
+  drawerBackdrop.classList.toggle('is-machine-mode', isMachineView)
+  drawerBackdrop.classList.toggle('is-open', !drawerPeekHidden)
+  btnRestoreDrawer.classList.toggle('is-visible', drawerPeekHidden)
+  btnRestoreDrawer.setAttribute('aria-hidden', drawerPeekHidden ? 'false' : 'true')
 
   if (trigger3DDispense && drawerMode === 'conveyor' && rendered.packageCount > 0) {
     dispense3DPackage(rendered.activeAccent)
@@ -539,6 +551,7 @@ function openDrawer(view: DrawerView, stop?: HighwayStop, project?: Project, pus
   }
   currentDrawerView = view
   drawerPackageIndex = 0
+  drawerPeekHidden = false
   if (stop !== undefined) currentDrawerStop = stop
   if (project !== undefined) currentDrawerProject = project
   // In World 2, CraneYardWorld already dispenses Package 01 right when scanning finishes;
@@ -563,9 +576,12 @@ function closeDrawer(): void {
   currentDrawerView = null
   currentDrawerStop = undefined
   currentDrawerProject = undefined
-  drawerSheet.classList.remove('is-open')
+  drawerPeekHidden = false
+  drawerSheet.classList.remove('is-open', 'is-machine-mode', 'is-peek-hidden')
   drawerSheet.setAttribute('aria-hidden', 'true')
-  drawerBackdrop.classList.remove('is-open')
+  drawerBackdrop.classList.remove('is-open', 'is-machine-mode')
+  btnRestoreDrawer.classList.remove('is-visible')
+  btnRestoreDrawer.setAttribute('aria-hidden', 'true')
 
   if (activeWorld === 'crane') {
     craneYard.setDrawerOpen(false)
@@ -811,9 +827,18 @@ btnMute.addEventListener('click', () => {
 
 document.getElementById('btn-dock-now')!.addEventListener('click', () => highwayGame.dockNearestStop())
 drawerBackdrop.addEventListener('click', closeDrawer)
+btnRestoreDrawer.addEventListener('click', () => {
+  drawerPeekHidden = false
+  renderCurrentDrawer(false)
+})
 
 drawerSheet.addEventListener('click', (e) => {
   const target = e.target as HTMLElement
+  if (target.closest('[data-toggle-peek]')) {
+    drawerPeekHidden = !drawerPeekHidden
+    renderCurrentDrawer(false)
+    return
+  }
   const modeAttr = target.closest<HTMLElement>('[data-set-drawer-mode]')?.dataset.setDrawerMode
   if (modeAttr === 'conveyor' || modeAttr === 'full') {
     if (drawerMode !== modeAttr) {
@@ -860,8 +885,10 @@ drawerSheet.addEventListener('click', (e) => {
     const stop = HIGHWAY_STOPS.find((s) => s.id === jumpStop)
     drawerHistory.length = 0
     currentDrawerView = null
-    drawerSheet.classList.remove('is-open')
-    drawerBackdrop.classList.remove('is-open')
+    drawerPeekHidden = false
+    drawerSheet.classList.remove('is-open', 'is-machine-mode', 'is-peek-hidden')
+    drawerBackdrop.classList.remove('is-open', 'is-machine-mode')
+    btnRestoreDrawer.classList.remove('is-visible')
     if (stop?.opensWorld === 'port') switchWorld('crane')
     else if (stop) highwayGame.fastForwardToStop(stop.id)
     return
@@ -870,8 +897,10 @@ drawerSheet.addEventListener('click', (e) => {
   if (deliverSlug) {
     drawerHistory.length = 0
     currentDrawerView = null
-    drawerSheet.classList.remove('is-open')
-    drawerBackdrop.classList.remove('is-open')
+    drawerPeekHidden = false
+    drawerSheet.classList.remove('is-open', 'is-machine-mode', 'is-peek-hidden')
+    drawerBackdrop.classList.remove('is-open', 'is-machine-mode')
+    btnRestoreDrawer.classList.remove('is-visible')
     if (activeWorld !== 'crane') switchWorld('crane', deliverSlug)
     else craneYard.autoGrabAndScan(deliverSlug)
   }
