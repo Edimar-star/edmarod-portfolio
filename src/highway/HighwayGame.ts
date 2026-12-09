@@ -374,11 +374,12 @@ export class HighwayGame {
       roughness: 0.82,
       metalness: 0.06,
     })
-    const roadGeo = new THREE.PlaneGeometry(16.4, 40)
+    const roadGeo = new THREE.PlaneGeometry(21.0, 40)
     for (let i = 0; i < 14; i++) {
       const chunk = new THREE.Mesh(roadGeo, roadMat)
       chunk.rotation.x = -Math.PI / 2
-      chunk.position.set(0, 0.01, 40 - i * 40)
+      // Centered at x = +2.1 so the 4 lanes sit cleanly at -4.2, 0.0, +4.2, and +8.4 (EXIT LANE)!
+      chunk.position.set(2.1, 0.01, 40 - i * 40)
       chunk.receiveShadow = true
       this.scene.add(chunk)
       this.roadChunks.push(chunk)
@@ -444,31 +445,31 @@ export class HighwayGame {
       }
       chunk.add(createCoastalRidgeChunk(-1, i))
 
-      // Snug RIGHT-SIDE roadside trees, rocks, guardrail & streetlight (hidden automatically when overlapping a depot!)
+      // Snug RIGHT-SIDE roadside trees, rocks, guardrail & streetlight outside Lane 4 (hidden inside depots!)
       const rightRoadside = new THREE.Group()
       const rightLamp = this.assets.clone('light-curved', { targetHeight: 7.4 })
-      rightLamp.position.set(9.3, 0, 20)
+      rightLamp.position.set(13.4, 0, 20)
       rightLamp.rotation.y = Math.PI / 2
       rightRoadside.add(rightLamp)
 
       const bulbR = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 10), this.lampBulbMat)
-      bulbR.position.set(8.15, 7.12, 20)
+      bulbR.position.set(12.25, 7.12, 20)
       rightRoadside.add(bulbR)
 
       const railR = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.62, 39.6), railMat)
-      railR.position.set(8.65, 0.55, 0)
+      railR.position.set(12.75, 0.55, 0)
       railR.castShadow = true
       rightRoadside.add(railR)
 
       for (let p = 0; p < 4; p++) {
         const pk = palmKeys[(i + p + 1) % palmKeys.length]
         const tree = this.assets.clone(pk, { targetHeight: pk === 'tree_oak' ? 6.8 : 8.8 + (p % 2) * 2.2 })
-        tree.position.set(13.2 + p * 4.8 + (i % 2) * 1.6, 0, -15 + p * 10.5)
+        tree.position.set(16.8 + p * 4.8 + (i % 2) * 1.6, 0, -15 + p * 10.5)
         tree.rotation.y = (i + p) * 1.4
         rightRoadside.add(tree)
       }
       const rRock = this.assets.clone(rockKeys[i % rockKeys.length], { targetHeight: 2.3 })
-      rRock.position.set(16.5 + (i % 3) * 3, 0, i % 2 === 0 ? -8 : 10)
+      rRock.position.set(19.5 + (i % 3) * 3, 0, i % 2 === 0 ? -8 : 10)
       rightRoadside.add(rRock)
       chunk.add(rightRoadside)
 
@@ -796,13 +797,14 @@ export class HighwayGame {
     this.dockFast = true
     this.truck.resetPose()
     this.truck.loadContainerForStop(bay.stop)
-    this.truckX = 4.2
-    this.truckZ = bay.stop.z + 74
-    this.speed = 26
+    // Drop straight into dedicated Lane 4 (`DEPOT_BAY_X = +8.4`) 38m ahead of the crane!
+    this.truckX = DEPOT_BAY_X
+    this.truckZ = bay.stop.z + 38
+    this.speed = 24
     this.lateralVel = 0
     this.repositionWorldAroundTruck()
     this.startEntrySpline(bay, true)
-    this.callbacks.onEventToast(`TAKING EXIT ${bay.stop.index} → ${bay.stop.shortLabel.toUpperCase()}`, 'gold')
+    this.callbacks.onEventToast(`LANE 4 → EXIT ${bay.stop.index} · ${bay.stop.shortLabel.toUpperCase()}`, 'gold')
   }
 
   dockNearestStop(): boolean {
@@ -822,51 +824,47 @@ export class HighwayGame {
     this.lastDockedStopId = bay.stop.id
     this.dockFast = fast
     this.truck.loadContainerForStop(bay.stop)
-    if (this.truckZ < bay.stop.z + 32) {
-      this.truckZ = bay.stop.z + 48
+    if (this.truckZ < bay.stop.z + 8) {
+      this.truckZ = bay.stop.z + 24
     }
     this.startEntrySpline(bay, fast)
   }
 
   private startEntrySpline(bay: DepotBay, fast: boolean): void {
     const sz = bay.stop.z
-    const startZ = Math.max(this.truckZ, sz + 72)
-    // Collinear anchors at BOTH entry (z+72 -> z+60) and bay (z+14 -> z-2.4) mirror the silky exit curve!
+    const startZ = Math.max(this.truckZ, sz + 22)
+    // Smooth natural glide right into Lane 4 (straight if already in Lane 4, gentle lane change if pressing [E] from Lanes 1-3!)
     const curve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(this.truckX, 0, startZ),
-      new THREE.Vector3(this.truckX, 0, startZ - 12),
-      new THREE.Vector3(THREE.MathUtils.lerp(this.truckX, 10.2, 0.65), 0, sz + 46),
-      new THREE.Vector3(DEPOT_BAY_X - 1.0, 0, sz + 28),
-      new THREE.Vector3(DEPOT_BAY_X, 0, sz + 14),
+      new THREE.Vector3(THREE.MathUtils.lerp(this.truckX, DEPOT_BAY_X, 0.45), 0, THREE.MathUtils.lerp(startZ, sz + 8, 0.45)),
+      new THREE.Vector3(DEPOT_BAY_X, 0, sz + 8),
       new THREE.Vector3(DEPOT_BAY_X, 0, sz - 2.4),
     ])
     this.activeSpline = {
       curve,
       progress: 0,
-      duration: fast ? 2.5 : 3.2,
+      duration: fast ? 1.85 : 2.15,
       prevYaw: this.truck.group.rotation.y,
     }
     this.mode = 'docking-curve'
   }
 
   /**
-   * Collinear straight-ahead exit anchors at `(LANE_X[2], sz - 60)` AND `(LANE_X[2], sz - 76)`
-   * guarantee tangent is mathematically `(0, 0, -1)` (`0.00°` yaw) at u = 1 — ZERO visual snap!
+   * 100% straight acceleration forward down Lane 4 (`x = +8.4`) after the cantilever crane
+   * reloads the container — zero forced lateral turn, player can merge left whenever they like!
    */
   private startExitSpline(bay: DepotBay): void {
     const sz = bay.stop.z
     const curve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(DEPOT_BAY_X, 0, sz - 2.4),
-      new THREE.Vector3(DEPOT_BAY_X, 0, sz - 18),
-      new THREE.Vector3(DEPOT_BAY_X - 1.4, 0, sz - 32),
-      new THREE.Vector3(8.8, 0, sz - 48),
-      new THREE.Vector3(LANE_X[2], 0, sz - 62),
-      new THREE.Vector3(LANE_X[2], 0, sz - 78),
+      new THREE.Vector3(DEPOT_BAY_X, 0, sz - 12),
+      new THREE.Vector3(DEPOT_BAY_X, 0, sz - 26),
+      new THREE.Vector3(DEPOT_BAY_X, 0, sz - 42),
     ])
     this.activeSpline = {
       curve,
       progress: 0,
-      duration: 2.9,
+      duration: 1.8,
       prevYaw: 0,
     }
     this.mode = 'exiting-curve'
@@ -1102,21 +1100,13 @@ export class HighwayGame {
       this.lastDockedStopId = null
     }
 
-    const inOffRampEntrance =
-      this.dockCooldown <= 0 &&
-      nearBay !== null &&
-      nearBay.stop.id !== this.lastDockedStopId &&
-      this.truckZ <= nearBay.stop.z + 68 &&
-      this.truckZ >= nearBay.stop.z + 24
-
-    const maxRightX = inOffRampEntrance ? 10.5 : 5.15
-
-    // Progressive realistic steering kinematics (weighty smooth curve, not snappy sideways box-slide!)
+    // Player can freely cruise all 4 lanes (-5.15 .. +8.85)!
+    // Staying in Lane 4 (`truckX > 6.35`) automatically glides straight into every approaching Depot Bay!
     const desiredLatVel = steerInput * (canBoost ? 11.8 : 10.2)
     const steerResponsiveness = Math.abs(steerInput) > 0.05 ? 6.4 : 8.5
     this.lateralVel = THREE.MathUtils.lerp(this.lateralVel, desiredLatVel, Math.min(1, dt * steerResponsiveness))
     const prevX = this.truckX
-    this.truckX = THREE.MathUtils.clamp(this.truckX + this.lateralVel * dt, -5.15, maxRightX)
+    this.truckX = THREE.MathUtils.clamp(this.truckX + this.lateralVel * dt, -5.15, 8.85)
     const actualLatVel = (this.truckX - prevX) / Math.max(dt, 0.001)
     this.truckZ -= this.speed * dt
 
@@ -1127,7 +1117,15 @@ export class HighwayGame {
     const nextStop = this.getNextUpcomingStop(30)
     this.truck.loadContainerForStop(nextStop)
 
-    if (inOffRampEntrance && nearBay && this.truckX > 6.5) {
+    const inLane4Approach =
+      this.dockCooldown <= 0 &&
+      nearBay !== null &&
+      nearBay.stop.id !== this.lastDockedStopId &&
+      this.truckX > 6.35 &&
+      this.truckZ <= nearBay.stop.z + 30 &&
+      this.truckZ >= nearBay.stop.z + 2
+
+    if (inLane4Approach && nearBay) {
       this.beginDocking(nearBay, false)
     }
 
@@ -1198,7 +1196,7 @@ export class HighwayGame {
       if (detached) {
         bay.startUnload(detached, this.dockFast, () => {
           this.score += 300
-          this.spawnSparks(23.2, 0.6, bay.stop.z, 14)
+          this.spawnSparks(17.4, 0.6, bay.stop.z, 14)
           this.mode = 'drawer'
           this.callbacks.onStopUnloaded(bay.stop)
         })
@@ -1238,8 +1236,8 @@ export class HighwayGame {
 
     if (sp.progress >= 1) {
       this.activeSpline = null
-      this.truckX = LANE_X[2]
-      this.speed = 26
+      this.truckX = DEPOT_BAY_X
+      this.speed = 25
       this.lateralVel = 0
       this.activeDepot = null
       this.mode = 'driving'
@@ -1545,16 +1543,14 @@ export class HighwayGame {
 
     if ((this.mode === 'unloading' || this.mode === 'drawer' || this.mode === 'reloading') && this.activeDepot) {
       const stopZ = this.activeDepot.stop.z
-      desiredPos.set(6.4, 8.2, stopZ + 18.5)
-      desiredLook.set(20.5, 3.3, stopZ - 0.5)
+      desiredPos.set(-1.5, 8.2, stopZ + 17.5)
+      desiredLook.set(13.2, 3.3, stopZ - 0.5)
     } else if (this.mode === 'docking-curve' && this.activeDepot) {
-      desiredPos.set(this.truckX - 6.2, 8.2, this.truckZ + 17.5)
-      desiredLook.set(DEPOT_BAY_X + 1.5, 2.8, this.activeDepot.stop.z)
+      desiredPos.set(this.truckX - 3.5, 7.6, this.truckZ + 16.5)
+      desiredLook.set(DEPOT_BAY_X + 1.5, 2.6, this.activeDepot.stop.z)
     } else if (this.mode === 'exiting-curve' && this.activeDepot) {
-      // Keep camera centered cleanly behind truck while clearing the crane portal so it NEVER clips the orange crane pillar!
-      const blendBack = this.truckZ < this.activeDepot.stop.z - 26 ? 0.78 : 1.0
-      desiredPos.set(this.truckX * blendBack, 7.2, this.truckZ + 15.8)
-      desiredLook.set(this.truckX * 0.85, 2.4, this.truckZ - 24)
+      desiredPos.set(this.truckX * 0.88, 7.1, this.truckZ + 15.8)
+      desiredLook.set(this.truckX * 0.72, 2.35, this.truckZ - 26)
     } else if (this.mode === 'crashed') {
       desiredPos.set(this.truckX + 7.5, 6.2, this.truckZ + 12.5)
       desiredLook.set(this.truckX, 1.8, this.truckZ - 1.5)

@@ -3,10 +3,16 @@ import type { AssetLibrary, ModelKey } from './AssetLibrary'
 import type { HighwayStop } from './stops'
 import { createDepotPadTexture, createHighwaySignTexture } from './textures'
 
-export const DEPOT_BAY_X = 16.0
-const PAD_DROP_X = 23.2
-const CRANE_LEFT_X = 12.2
-const CRANE_RIGHT_X = 27.2
+/**
+ * Lane 4 (Dedicated EXIT / DEPOT LANE) centerline is x = +8.4!
+ * Cantilever Gantry Crane support towers stand strictly on the right yard side
+ * (x = +12.4 and x = +22.4) so ZERO pillars EVER sit between Lane 3 & Lane 4
+ * or block the chase camera!
+ */
+export const DEPOT_BAY_X = 8.4
+const PAD_DROP_X = 17.4
+const CRANE_INNER_LEG_X = 12.6
+const CRANE_OUTER_LEG_X = 22.6
 
 interface CraneAnim {
   kind: 'unload' | 'reload'
@@ -33,7 +39,7 @@ function createDepotTotemTexture(index: string, shortLabel: string, subtitle: st
   ctx.font = '800 96px "JetBrains Mono", monospace'
   ctx.fillText(index, 256, 130)
   ctx.font = '800 32px "JetBrains Mono", monospace'
-  ctx.fillText('FREIGHT EXIT', 256, 192)
+  ctx.fillText('LANE 4 DEPOT', 256, 192)
 
   ctx.strokeStyle = accentHex
   ctx.lineWidth = 14
@@ -64,226 +70,12 @@ function createDepotTotemTexture(index: string, shortLabel: string, subtitle: st
   ctx.fillRect(54, 830, 404, 96)
   ctx.fillStyle = '#14101c'
   ctx.font = '800 30px "JetBrains Mono", monospace'
-  ctx.fillText('EXIT OFF-RAMP · [E]', 256, 890)
+  ctx.fillText('STAY IN LANE 4 · [E]', 256, 890)
 
   const tex = new THREE.CanvasTexture(canvas)
   tex.colorSpace = THREE.SRGBColorSpace
   tex.anisotropy = 4
   return tex
-}
-
-function createContinuousRampRibbon(
-  points: THREE.Vector3[],
-  halfWidth: number,
-  y: number,
-  mat: THREE.Material,
-  lateralOffset = 0,
-  tStart = 0,
-  tEnd = 1,
-): THREE.Mesh {
-  const curve = new THREE.CatmullRomCurve3(points)
-  const samples = 32
-  const positions: number[] = []
-  const normals: number[] = []
-  const indices: number[] = []
-
-  for (let i = 0; i <= samples; i++) {
-    const t = THREE.MathUtils.lerp(tStart, tEnd, i / samples)
-    const p = curve.getPoint(t)
-    const tan = curve.getTangent(t).normalize()
-    const nx = -tan.z
-    const nz = tan.x
-
-    const cx = p.x + nx * lateralOffset
-    const cz = p.z + nz * lateralOffset
-    positions.push(cx - nx * halfWidth, y, cz - nz * halfWidth)
-    positions.push(cx + nx * halfWidth, y, cz + nz * halfWidth)
-    normals.push(0, 1, 0, 0, 1, 0)
-
-    if (i < samples) {
-      const a = i * 2
-      const b = a + 1
-      const c = a + 2
-      const d = a + 3
-      indices.push(a, b, c, b, d, c)
-    }
-  }
-
-  const geo = new THREE.BufferGeometry()
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
-  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3))
-  geo.setIndex(indices)
-  const mesh = new THREE.Mesh(geo, mat)
-  mesh.receiveShadow = true
-  return mesh
-}
-
-/**
- * Builds a seamless paved asphalt triangular Gore Wedge filling the exact space between
- * the main highway right edge (x = 7.45) and the curving ramp inner edge (rampLeftX) —
- * eliminating any brown dirt showing underneath the white gore chevrons!
- */
-function createGoreAsphaltWedge(
-  curve: THREE.CatmullRomCurve3,
-  tStart: number,
-  tEnd: number,
-  y: number,
-  mat: THREE.Material,
-): THREE.Mesh {
-  const samples = 20
-  const positions: number[] = []
-  const normals: number[] = []
-  const indices: number[] = []
-
-  for (let i = 0; i <= samples; i++) {
-    const t = THREE.MathUtils.lerp(tStart, tEnd, i / samples)
-    const p = curve.getPoint(t)
-    const tan = curve.getTangent(t).normalize()
-    const nx = -tan.z
-    const nz = tan.x
-    const rampInnerX = Math.max(7.48, p.x - nx * 3.0)
-    const rampInnerZ = p.z - nz * 3.0
-
-    positions.push(7.45, y, p.z)
-    positions.push(rampInnerX, y, rampInnerZ)
-    normals.push(0, 1, 0, 0, 1, 0)
-
-    if (i < samples) {
-      const a = i * 2
-      const b = a + 1
-      const c = a + 2
-      const d = a + 3
-      indices.push(a, b, c, b, d, c)
-    }
-  }
-
-  const geo = new THREE.BufferGeometry()
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
-  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3))
-  geo.setIndex(indices)
-  const mesh = new THREE.Mesh(geo, mat)
-  mesh.receiveShadow = true
-  return mesh
-}
-
-function createSeamlessOffRampSystem(accentHex: string): THREE.Group {
-  const g = new THREE.Group()
-  const asphaltMat = new THREE.MeshStandardMaterial({
-    color: '#2b2833',
-    roughness: 0.83,
-    metalness: 0.05,
-    side: THREE.DoubleSide,
-  })
-  const shoulderMat = new THREE.MeshStandardMaterial({
-    color: '#3c343f',
-    roughness: 0.88,
-    side: THREE.DoubleSide,
-  })
-  const whiteLineMat = new THREE.MeshBasicMaterial({ color: '#f8ead8', side: THREE.DoubleSide })
-  const amberLineMat = new THREE.MeshBasicMaterial({ color: '#f59e0b', side: THREE.DoubleSide })
-  const accentLineMat = new THREE.MeshBasicMaterial({ color: accentHex, side: THREE.DoubleSide })
-
-  // 1. Entry Off-Ramp: branches CLEANLY outward from x = 8.4 (outside right highway lane!) -> x = 16.0
-  const entryPts = [
-    new THREE.Vector3(8.4, 0, 74),
-    new THREE.Vector3(9.4, 0, 60),
-    new THREE.Vector3(12.6, 0, 42),
-    new THREE.Vector3(DEPOT_BAY_X - 0.5, 0, 26),
-    new THREE.Vector3(DEPOT_BAY_X, 0, 15),
-  ]
-  const entryCurve = new THREE.CatmullRomCurve3(entryPts)
-  g.add(createContinuousRampRibbon(entryPts, 3.8, 0.014, shoulderMat))
-  g.add(createContinuousRampRibbon(entryPts, 3.2, 0.02, asphaltMat))
-  // Outer white line runs full length; inner amber line starts ONLY after clearing main highway (t >= 0.34)!
-  g.add(createContinuousRampRibbon(entryPts, 0.13, 0.029, whiteLineMat, 3.0, 0.05, 1))
-  g.add(createContinuousRampRibbon(entryPts, 0.13, 0.029, amberLineMat, -3.0, 0.34, 1))
-  // Paved gore wedge between highway right edge (x=7.45) and curving off-ramp inner edge
-  g.add(createGoreAsphaltWedge(entryCurve, 0.18, 0.96, 0.017, shoulderMat))
-
-  // 2. Exit On-Ramp: leaves straight bay (x = 16.0) -> merges cleanly into x = 8.4 (outside main lane!)
-  const exitPts = [
-    new THREE.Vector3(DEPOT_BAY_X, 0, -15),
-    new THREE.Vector3(DEPOT_BAY_X - 0.5, 0, -26),
-    new THREE.Vector3(12.6, 0, -42),
-    new THREE.Vector3(9.4, 0, -60),
-    new THREE.Vector3(8.4, 0, -74),
-  ]
-  const exitCurve = new THREE.CatmullRomCurve3(exitPts)
-  g.add(createContinuousRampRibbon(exitPts, 3.8, 0.014, shoulderMat))
-  g.add(createContinuousRampRibbon(exitPts, 3.2, 0.02, asphaltMat))
-  g.add(createContinuousRampRibbon(exitPts, 0.13, 0.029, whiteLineMat, 3.0, 0, 0.95))
-  g.add(createContinuousRampRibbon(exitPts, 0.13, 0.029, amberLineMat, -3.0, 0, 0.66))
-  g.add(createGoreAsphaltWedge(exitCurve, 0.04, 0.82, 0.017, shoulderMat))
-
-  // 3. Straight bay asphalt corridor connecting entry & exit cleanly
-  const bayShoulder = new THREE.Mesh(new THREE.PlaneGeometry(7.6, 34), shoulderMat)
-  bayShoulder.rotation.x = -Math.PI / 2
-  bayShoulder.position.set(DEPOT_BAY_X, 0.014, 0)
-  bayShoulder.receiveShadow = true
-  g.add(bayShoulder)
-
-  const bayAsphalt = new THREE.Mesh(new THREE.PlaneGeometry(6.4, 34), asphaltMat)
-  bayAsphalt.rotation.x = -Math.PI / 2
-  bayAsphalt.position.set(DEPOT_BAY_X, 0.02, 0)
-  bayAsphalt.receiveShadow = true
-  g.add(bayAsphalt)
-
-  for (const [xOff, mat] of [
-    [3.0, whiteLineMat],
-    [-3.0, amberLineMat],
-  ] as const) {
-    const line = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 34), mat)
-    line.rotation.x = -Math.PI / 2
-    line.position.set(DEPOT_BAY_X + xOff, 0.029, 0)
-    g.add(line)
-  }
-
-  // 4. Centerline Guidance Dashes aligned 100% PARALLEL to the ramp tangent (-atan2(tan.x, -tan.z))!
-  for (const [curve, mat] of [
-    [entryCurve, accentLineMat],
-    [exitCurve, whiteLineMat],
-  ] as const) {
-    for (let i = 2; i <= 11; i++) {
-      const t = i / 13
-      const p = curve.getPoint(t)
-      const tan = curve.getTangent(t).normalize()
-      const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 2.5), mat)
-      dash.rotation.x = -Math.PI / 2
-      dash.rotation.z = -Math.atan2(tan.x, -tan.z)
-      dash.position.set(p.x, 0.031, p.z)
-      g.add(dash)
-    }
-  }
-
-  // 5. Crisp White Interstate Gore Chevrons sitting cleanly on top of the paved Gore Asphalt Wedge!
-  for (const [curve, sign] of [
-    [entryCurve, 1],
-    [exitCurve, -1],
-  ] as const) {
-    for (let i = 0; i < 6; i++) {
-      const t = sign === 1 ? 0.36 + i * 0.095 : 0.16 + i * 0.095
-      const p = curve.getPoint(t)
-      const rampLeftX = p.x - 3.25
-      const span = rampLeftX - 7.85
-      if (span < 0.6) continue
-      const bar = new THREE.Mesh(new THREE.PlaneGeometry(span, 0.36), whiteLineMat)
-      bar.rotation.x = -Math.PI / 2
-      bar.rotation.z = sign * 0.36
-      bar.position.set(7.85 + span / 2, 0.027, p.z)
-      g.add(bar)
-    }
-  }
-
-  // 6. Industrial yard concrete apron cleanly behind the off-ramp (x = 19.8 -> 42.5)
-  const yardApron = new THREE.Mesh(
-    new THREE.BoxGeometry(23, 0.14, 56),
-    new THREE.MeshStandardMaterial({ color: '#453d4b', roughness: 0.88 }),
-  )
-  yardApron.position.set(31.2, -0.055, 0)
-  yardApron.receiveShadow = true
-  g.add(yardApron)
-
-  return g
 }
 
 export class DepotBay {
@@ -305,9 +97,6 @@ export class DepotBay {
     this.stop = stop
     this.group.position.set(0, 0, stop.z)
 
-    // 1. Seamless Continuous Highway Off-Ramp & On-Ramp System with Painted Gore Island
-    this.group.add(createSeamlessOffRampSystem(stop.accentHex))
-
     const accentGlowMat = new THREE.MeshStandardMaterial({
       color: stop.accentHex,
       emissive: stop.accentHex,
@@ -315,58 +104,68 @@ export class DepotBay {
       roughness: 0.35,
     })
 
+    // 1. Industrial Yard Concrete Apron cleanly flush to the right edge of Lane 4 (x = 12.6 .. 36.6)
+    const yardApron = new THREE.Mesh(
+      new THREE.BoxGeometry(24, 0.14, 56),
+      new THREE.MeshStandardMaterial({ color: '#453d4b', roughness: 0.88 }),
+    )
+    yardApron.position.set(24.6, -0.055, 0)
+    yardApron.receiveShadow = true
+    this.group.add(yardApron)
+
     const backCurb = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.55, 56), accentGlowMat)
-    backCurb.position.set(42.4, 0.28, 0)
+    backCurb.position.set(36.6, 0.28, 0)
     this.group.add(backCurb)
 
-    // 2. Unloading Bay Pad CENTERED EXACTLY ON THE STOPPED TRUCK (z = -1.8, matching cab -7.1 .. trailer +3.6!)
+    // 2. Unloading Bay Pad painted cleanly ON LANE 4 (x = +8.4, centered on stopped truck at z = -1.8)
     const padTex = createDepotPadTexture(stop.index, stop.shortLabel, stop.accentHex)
     const pad = new THREE.Mesh(
-      new THREE.PlaneGeometry(5.6, 14.4),
+      new THREE.PlaneGeometry(4.1, 14.4),
       new THREE.MeshStandardMaterial({ map: padTex, roughness: 0.76 }),
     )
     pad.rotation.x = -Math.PI / 2
-    pad.position.set(DEPOT_BAY_X, 0.032, -1.8)
+    pad.position.set(DEPOT_BAY_X, 0.025, -1.8)
     pad.receiveShadow = true
     this.group.add(pad)
 
+    // Glowing Lane-4 guide strip along the right shoulder edge
     this.bayGlowMat = new THREE.MeshBasicMaterial({
       color: stop.accentHex,
       transparent: true,
-      opacity: 0.38,
+      opacity: 0.42,
       side: THREE.DoubleSide,
     })
-    const bayStrip = new THREE.Mesh(new THREE.PlaneGeometry(0.45, 20), this.bayGlowMat)
+    const bayStrip = new THREE.Mesh(new THREE.PlaneGeometry(0.38, 34), this.bayGlowMat)
     bayStrip.rotation.x = -Math.PI / 2
-    bayStrip.position.set(12.95, 0.035, -1.8)
+    bayStrip.position.set(10.75, 0.028, 0)
     this.group.add(bayStrip)
 
-    // 3. Illuminated Backlit Vertical Depot Totem Pylon safely off to the right of the ramp
+    // 3. Illuminated Backlit Vertical Depot Totem Pylon on the right yard edge
     const totemTex = createDepotTotemTexture(stop.index, stop.shortLabel, stop.subtitle, stop.accentHex)
     const totemDark = new THREE.MeshStandardMaterial({ color: '#211b2c', roughness: 0.45, metalness: 0.35 })
     const totemFace = new THREE.MeshStandardMaterial({
       map: totemTex,
       emissive: '#ffffff',
       emissiveMap: totemTex,
-      emissiveIntensity: 0.48,
+      emissiveIntensity: 0.52,
       roughness: 0.3,
     })
     const totem = new THREE.Mesh(
       new THREE.BoxGeometry(3.4, 7.6, 0.7),
       [totemDark, totemDark, accentGlowMat, totemDark, totemFace, totemFace],
     )
-    totem.position.set(22.5, 4.9, 17.5)
-    totem.rotation.y = -0.35
+    totem.position.set(16.2, 4.9, 17.5)
+    totem.rotation.y = -0.32
     totem.castShadow = true
     this.group.add(totem)
 
     const totemBase = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.2, 1.1), totemDark)
-    totemBase.position.set(22.5, 0.6, 17.5)
-    totemBase.rotation.y = -0.35
+    totemBase.position.set(16.2, 0.6, 17.5)
+    totemBase.rotation.y = -0.32
     totemBase.castShadow = true
     this.group.add(totemBase)
 
-    // 4. Container Drop Landing Pad (x = 23.2, aligned with crane z = 0)
+    // 4. Container Drop Landing Pad (x = 17.4, directly under right half of cantilever bridge)
     const dropPad = new THREE.Mesh(
       new THREE.BoxGeometry(4.6, 0.18, 8.4),
       new THREE.MeshStandardMaterial({ color: '#241e2e', roughness: 0.72 }),
@@ -382,7 +181,9 @@ export class DepotBay {
     this.deliveredAnchor.position.set(PAD_DROP_X, 0.15, 0)
     this.group.add(this.deliveredAnchor)
 
-    // 5. Color-Coded Industrial Steel Gantry Crane cleanly straddling bay (x = 12.2 .. 27.2)
+    // 5. CANTILEVER PORTAL GANTRY CRANE:
+    // Heavy legs stand strictly in the right yard (x = 12.6 and x = 22.6) while the massive
+    // twin bridge girders cantilever cleanly out over Lane 4 (x = 6.2 .. 23.6) — ZERO pillars on road!
     const craneAccent = new THREE.MeshStandardMaterial({
       color: stop.accentHex,
       roughness: 0.38,
@@ -394,34 +195,51 @@ export class DepotBay {
       metalness: 0.45,
     })
     const craneHeight = 9.0
-    const legSpanX = [CRANE_LEFT_X, CRANE_RIGHT_X]
-    const legSpanZ = [-4.8, 4.8]
 
-    for (const lx of legSpanX) {
-      for (const lz of legSpanZ) {
-        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.52, craneHeight, 0.52), craneAccent)
+    for (const lx of [CRANE_INNER_LEG_X, CRANE_OUTER_LEG_X]) {
+      for (const lz of [-4.8, 4.8]) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.56, craneHeight, 0.56), craneAccent)
         leg.position.set(lx, craneHeight / 2, lz)
         leg.castShadow = true
         leg.receiveShadow = true
         this.group.add(leg)
       }
-      const sideBeam = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.48, 10.1), craneDark)
+      const sideBeam = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.52, 10.2), craneDark)
       sideBeam.position.set(lx, craneHeight - 0.2, 0)
       sideBeam.castShadow = true
       this.group.add(sideBeam)
     }
 
+    // Cantilever bridge girders extending cleanly over Lane 4 (x = 6.2 -> 23.8)
     for (const gz of [-2.5, 2.5]) {
-      const girder = new THREE.Mesh(new THREE.BoxGeometry(16.0, 0.7, 0.48), craneAccent)
-      girder.position.set((CRANE_LEFT_X + CRANE_RIGHT_X) / 2, craneHeight + 0.25, gz)
+      const girder = new THREE.Mesh(new THREE.BoxGeometry(17.6, 0.72, 0.48), craneAccent)
+      girder.position.set(15.0, craneHeight + 0.25, gz)
       girder.castShadow = true
       this.group.add(girder)
     }
 
+    // Diagonal structural tension stays supporting the cantilever boom from the tower apex
+    for (const gz of [-2.5, 2.5]) {
+      const mast = new THREE.Mesh(new THREE.BoxGeometry(0.45, 3.2, 0.45), craneDark)
+      mast.position.set(CRANE_INNER_LEG_X, craneHeight + 1.8, gz)
+      this.group.add(mast)
+
+      const stayLeft = new THREE.Mesh(new THREE.BoxGeometry(6.6, 0.16, 0.16), craneDark)
+      stayLeft.position.set(9.6, craneHeight + 1.8, gz)
+      stayLeft.rotation.z = 0.44
+      this.group.add(stayLeft)
+
+      const stayRight = new THREE.Mesh(new THREE.BoxGeometry(9.6, 0.16, 0.16), craneDark)
+      stayRight.position.set(17.2, craneHeight + 1.8, gz)
+      stayRight.rotation.z = -0.3
+      this.group.add(stayRight)
+    }
+
     const bayLight = new THREE.PointLight('#ffd699', 18, 28, 1.5)
-    bayLight.position.set(19.5, 7.6, 0)
+    bayLight.position.set(13.0, 7.6, 0)
     this.group.add(bayLight)
 
+    // Sliding trolley + telescoping cables + magnetic spreader
     this.trolley.position.set(DEPOT_BAY_X, craneHeight, 0.05)
     const trolleyBody = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.55, 5.2), craneDark)
     trolleyBody.castShadow = true
@@ -443,18 +261,18 @@ export class DepotBay {
     this.group.add(this.trolley)
     this.setSpreaderDrop(1.6)
 
-    // 6. Full-Color Kenney Industrial Warehouses & Yard Containers
+    // 6. Full-Color Kenney Industrial Warehouses & Yard Containers behind the crane (x = 29+)
     const mainBldg = assets.clone(stop.buildingModel as ModelKey, { targetHeight: 7.8 })
-    mainBldg.position.set(34.8, 0, -4.5)
+    mainBldg.position.set(29.2, 0, -4.5)
     mainBldg.rotation.y = -Math.PI / 2
     this.group.add(mainBldg)
 
     const fascia = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.65, 9.5), accentGlowMat)
-    fascia.position.set(30.4, 6.9, -4.5)
+    fascia.position.set(24.8, 6.9, -4.5)
     this.group.add(fascia)
 
     const secBldg = assets.clone(stop.secondaryBuildingModel as ModelKey, { targetHeight: 5.8 })
-    secBldg.position.set(34.8, 0, 12.0)
+    secBldg.position.set(29.2, 0, 12.0)
     secBldg.rotation.y = -Math.PI / 2
     this.group.add(secBldg)
 
@@ -462,7 +280,7 @@ export class DepotBay {
       const prop = assets.clone(stop.propModel as ModelKey, {
         targetHeight: stop.propModel === 'water-tower' ? 12.0 : 4.4,
       })
-      prop.position.set(32.8, 0, -18.0)
+      prop.position.set(27.2, 0, -18.0)
       this.group.add(prop)
     }
 
@@ -472,7 +290,7 @@ export class DepotBay {
       tintHex: yardPalette[0],
       tintStrength: 0.48,
     })
-    bgC1.position.set(24.0, 0, -16.0)
+    bgC1.position.set(18.5, 0, -16.0)
     bgC1.rotation.y = Math.PI / 2
     this.group.add(bgC1)
 
@@ -481,7 +299,7 @@ export class DepotBay {
       tintHex: yardPalette[1],
       tintStrength: 0.48,
     })
-    bgC1Top.position.set(24.0, 2.35, -16.0)
+    bgC1Top.position.set(18.5, 2.35, -16.0)
     bgC1Top.rotation.y = Math.PI / 2
     this.group.add(bgC1Top)
 
@@ -490,41 +308,33 @@ export class DepotBay {
       tintHex: yardPalette[2],
       tintStrength: 0.45,
     })
-    bgC2.position.set(26.0, 0, 21.0)
+    bgC2.position.set(20.5, 0, 21.0)
     bgC2.rotation.y = Math.PI / 2
     this.group.add(bgC2)
 
-    // Divider island safely between straight highway and straight bay (z = -12..+12)
-    for (const bz of [-11, -5, 5, 11]) {
-      const barrier = assets.clone('construction-barrier', { targetHeight: 1.0 })
-      barrier.position.set(10.5, 0, bz)
-      barrier.rotation.y = Math.PI / 2
-      this.group.add(barrier)
-    }
-
-    // 7. Overhead Backlit Highway Exit Gantry placed cleanly BEFORE the off-ramp junction (z = +84)!
+    // 7. Full-Span 4-Lane Overhead Backlit Highway Sign Gantry (z = +64, pillars strictly outside [-9.6, +13.6]!)
     const gantryGroup = new THREE.Group()
-    gantryGroup.position.set(0, 0, 84)
+    gantryGroup.position.set(0, 0, 64)
 
     const portalMat = new THREE.MeshStandardMaterial({ color: '#393446', metalness: 0.55, roughness: 0.45 })
-    for (const px of [-9.6, 9.6]) {
+    for (const px of [-9.6, 13.8]) {
       const post = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 9.4, 10), portalMat)
       post.position.set(px, 4.7, 0)
       post.castShadow = true
       gantryGroup.add(post)
     }
-    const crossTruss = new THREE.Mesh(new THREE.BoxGeometry(19.8, 0.48, 0.48), portalMat)
-    crossTruss.position.set(0, 9.0, 0)
+    const crossTruss = new THREE.Mesh(new THREE.BoxGeometry(24.0, 0.48, 0.48), portalMat)
+    crossTruss.position.set(2.1, 9.0, 0)
     crossTruss.castShadow = true
     gantryGroup.add(crossTruss)
 
     const kenneySign = assets.clone('sign-highway-wide', { targetHeight: 4.5 })
-    kenneySign.position.set(14.0, 0, -24)
+    kenneySign.position.set(15.2, 0, -14)
     gantryGroup.add(kenneySign)
 
     const signTex = createHighwaySignTexture(stop.index, stop.title, stop.subtitle, stop.accentHex)
     const signBoard = new THREE.Mesh(
-      new THREE.BoxGeometry(13.4, 4.0, 0.26),
+      new THREE.BoxGeometry(13.8, 4.1, 0.26),
       [
         portalMat,
         portalMat,
@@ -534,24 +344,24 @@ export class DepotBay {
           map: signTex,
           emissive: '#ffffff',
           emissiveMap: signTex,
-          emissiveIntensity: 0.62,
+          emissiveIntensity: 0.65,
           roughness: 0.28,
         }),
         portalMat,
       ],
     )
-    signBoard.position.set(0.4, 8.4, 0.34)
+    signBoard.position.set(2.8, 8.4, 0.34)
     signBoard.castShadow = true
     gantryGroup.add(signBoard)
 
     this.statusBeaconMat = new THREE.MeshStandardMaterial({
       color: stop.accentHex,
       emissive: stop.accentHex,
-      emissiveIntensity: 2.1,
+      emissiveIntensity: 2.2,
       roughness: 0.2,
     })
-    const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.46, 16, 16), this.statusBeaconMat)
-    beacon.position.set(7.6, 8.2, 0.5)
+    const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.48, 16, 16), this.statusBeaconMat)
+    beacon.position.set(10.8, 8.4, 0.5)
     gantryGroup.add(beacon)
 
     this.group.add(gantryGroup)
@@ -600,7 +410,7 @@ export class DepotBay {
       kind: 'unload',
       container,
       elapsed: 0,
-      duration: fast ? 1.3 : 1.95,
+      duration: fast ? 1.3 : 1.9,
       onComplete,
     }
   }
@@ -633,8 +443,8 @@ export class DepotBay {
 
   update(dt: number, elapsed: number): void {
     this.bayGlowMat.opacity = this.delivered
-      ? 0.18
-      : 0.28 + Math.sin(elapsed * 3.8 + this.stop.z * 0.05) * 0.14
+      ? 0.2
+      : 0.3 + Math.sin(elapsed * 3.8 + this.stop.z * 0.05) * 0.16
 
     if (!this.craneAnim) return
 
