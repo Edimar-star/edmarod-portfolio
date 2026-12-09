@@ -28,3 +28,4 @@ jobs:
           test -f dist/models/roads/Textures/colormap.png
           test -f dist/models/characters/character-a.glb
           test -f dist/models/characters/Textures/texture-a.png
+          test -f dist/models/nature/Stork.glb

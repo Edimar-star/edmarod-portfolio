@@ -300,6 +300,34 @@ export class AudioFX {
     window.setTimeout(() => this.beep(520, 0.18, 'sine', 0.08, 695), 140)
   }
 
+  /**
+   * Subtle ambient coastal seabird / seagull call (2-note gentle melodic sweep).
+   */
+  playBirdCall(): void {
+    if (this.sfxMuted || !this.ctx || this.ctx.state !== 'running') return
+    const now = this.ctx.currentTime
+    const base = 1750 + Math.random() * 520
+
+    for (let k = 0; k < 2; k++) {
+      const start = now + k * 0.22
+      const osc = this.ctx.createOscillator()
+      const gain = this.ctx.createGain()
+      osc.type = 'sine'
+      osc.frequency.setValueAtTime(base * (k === 0 ? 1.0 : 0.92), start)
+      osc.frequency.exponentialRampToValueAtTime(base * (k === 0 ? 1.24 : 1.12), start + 0.06)
+      osc.frequency.exponentialRampToValueAtTime(base * 0.78, start + 0.18)
+
+      gain.gain.setValueAtTime(0.0005, start)
+      gain.gain.linearRampToValueAtTime(0.022, start + 0.04)
+      gain.gain.exponentialRampToValueAtTime(0.0005, start + 0.19)
+
+      osc.connect(gain)
+      gain.connect(this.ctx.destination)
+      osc.start(start)
+      osc.stop(start + 0.2)
+    }
+  }
+
   toggleSfxMute(): boolean {
     this.sfxMuted = !this.sfxMuted
     return this.sfxMuted

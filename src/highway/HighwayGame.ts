@@ -187,6 +187,7 @@ export class HighwayGame {
   private turboCooldown = 0
   private shakeTime = 0
   private hornCooldown = 0
+  private birdSoundTimer = 6.5
   private autopilot = false
   private activeDepot: DepotBay | null = null
   private lastDockedStopId: string | null = null
@@ -771,8 +772,8 @@ export class HighwayGame {
     this.truck.resetPose()
     this.truck.loadContainerForStop(bay.stop)
     this.truckX = 4.2
-    this.truckZ = bay.stop.z + 70
-    this.speed = 28
+    this.truckZ = bay.stop.z + 74
+    this.speed = 26
     this.lateralVel = 0
     this.repositionWorldAroundTruck()
     this.startEntrySpline(bay, true)
@@ -804,18 +805,20 @@ export class HighwayGame {
 
   private startEntrySpline(bay: DepotBay, fast: boolean): void {
     const sz = bay.stop.z
-    const startZ = Math.max(this.truckZ, sz + 44)
+    const startZ = Math.max(this.truckZ, sz + 72)
+    // Collinear anchors at BOTH entry (z+72 -> z+60) and bay (z+14 -> z-2.4) mirror the silky exit curve!
     const curve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(this.truckX, 0, startZ),
-      new THREE.Vector3(THREE.MathUtils.lerp(this.truckX, 10.6, 0.55), 0, sz + 48),
-      new THREE.Vector3(DEPOT_BAY_X - 0.6, 0, sz + 26),
-      new THREE.Vector3(DEPOT_BAY_X, 0, sz + 12),
+      new THREE.Vector3(this.truckX, 0, startZ - 12),
+      new THREE.Vector3(THREE.MathUtils.lerp(this.truckX, 10.2, 0.65), 0, sz + 46),
+      new THREE.Vector3(DEPOT_BAY_X - 1.0, 0, sz + 28),
+      new THREE.Vector3(DEPOT_BAY_X, 0, sz + 14),
       new THREE.Vector3(DEPOT_BAY_X, 0, sz - 2.4),
     ])
     this.activeSpline = {
       curve,
       progress: 0,
-      duration: fast ? 2.1 : 2.9,
+      duration: fast ? 2.5 : 3.2,
       prevYaw: this.truck.group.rotation.y,
     }
     this.mode = 'docking-curve'
@@ -984,6 +987,16 @@ export class HighwayGame {
     this.updateTokens(dt)
     this.updateSparks(dt)
     this.skyLife.update(dt, this.elapsed, this.truckZ)
+
+    // Periodic gentle coastal bird ambience (quiet during night)
+    if (this.currentTime !== 'night') {
+      this.birdSoundTimer -= dt
+      if (this.birdSoundTimer <= 0) {
+        this.birdSoundTimer = 8.5 + Math.random() * 7.5
+        this.audio.playBirdCall()
+      }
+    }
+
     for (const bay of this.depots) bay.update(dt, this.elapsed)
     for (const mill of this.windmillBlades) mill.rotation.y += dt * 0.14
 
@@ -1057,9 +1070,13 @@ export class HighwayGame {
 
     const maxRightX = inOffRampEntrance ? 10.5 : 5.15
 
-    const desiredLatVel = steerInput * (canBoost ? 14.0 : 12.2)
-    this.lateralVel = THREE.MathUtils.lerp(this.lateralVel, desiredLatVel, Math.min(1, dt * 13))
+    // Progressive realistic steering kinematics (weighty smooth curve, not snappy sideways box-slide!)
+    const desiredLatVel = steerInput * (canBoost ? 11.8 : 10.2)
+    const steerResponsiveness = Math.abs(steerInput) > 0.05 ? 6.4 : 8.5
+    this.lateralVel = THREE.MathUtils.lerp(this.lateralVel, desiredLatVel, Math.min(1, dt * steerResponsiveness))
+    const prevX = this.truckX
     this.truckX = THREE.MathUtils.clamp(this.truckX + this.lateralVel * dt, -5.15, maxRightX)
+    const actualLatVel = (this.truckX - prevX) / Math.max(dt, 0.001)
     this.truckZ -= this.speed * dt
 
     if (this.truckZ < -ROUTE_LOOP_LENGTH) {
@@ -1076,8 +1093,18 @@ export class HighwayGame {
     this.score += this.speed * dt * 0.85
 
     this.truck.group.position.set(this.truckX, 0, this.truckZ)
-    this.truck.group.rotation.y = THREE.MathUtils.lerp(this.truck.group.rotation.y, 0, Math.min(1, dt * 8))
-    this.truck.update(dt, this.speed, this.lateralVel, isBraking, canBoost, this.elapsed)
+    // Rotate truck smoothly into its real velocity heading vector so lane changes feel natural!
+    const targetHeadingYaw = THREE.MathUtils.clamp(
+      Math.atan2(-actualLatVel, Math.max(this.speed, 16)) * 0.72,
+      -0.26,
+      0.26,
+    )
+    this.truck.group.rotation.y = THREE.MathUtils.lerp(
+      this.truck.group.rotation.y,
+      targetHeadingYaw,
+      Math.min(1, dt * 7.5),
+    )
+    this.truck.update(dt, this.speed, actualLatVel, isBraking, canBoost, this.elapsed)
     return canBoost
   }
 
@@ -1088,7 +1115,10 @@ export class HighwayGame {
     }
     const sp = this.activeSpline
     sp.progress = Math.min(1, sp.progress + dt / sp.duration)
-    const u = 1 - Math.pow(1 - sp.progress, 2.2)
+    // Silky smoothstep-blended deceleration matching the smoothness of the exit curve!
+    const smooth = sp.progress * sp.progress * (3 - 2 * sp.progress)
+    const decel = 1 - Math.pow(1 - sp.progress, 1.65)
+    const u = smooth * 0.45 + decel * 0.55
 
     const pos = sp.curve.getPoint(u)
     const tangent = sp.curve.getTangent(u).normalize()
@@ -1098,13 +1128,17 @@ export class HighwayGame {
 
     const dx = pos.x - this.truckX
     const dz = pos.z - this.truckZ
-    this.speed = Math.min(28, Math.hypot(dx, dz) / Math.max(dt, 0.001))
+    this.speed = THREE.MathUtils.lerp(
+      this.speed,
+      Math.min(26, Math.hypot(dx, dz) / Math.max(dt, 0.001)),
+      Math.min(1, dt * 8),
+    )
     this.truckX = pos.x
     this.truckZ = pos.z
 
     this.truck.group.position.set(this.truckX, 0, this.truckZ)
     this.truck.group.rotation.y = headingYaw
-    this.truck.update(dt, this.speed, -yawRate * 10, sp.progress > 0.7, false, this.elapsed)
+    this.truck.update(dt, this.speed, -yawRate * 8, sp.progress > 0.65, false, this.elapsed)
 
     if (sp.progress >= 1) {
       this.activeSpline = null
