@@ -8,7 +8,12 @@ import { TIME_ORDER, TIME_PRESETS, type TimeOfDay } from './highway/environment'
 import { HighwayGame, type CrashSummary, type HighwayHudSnapshot } from './highway/HighwayGame'
 import { HIGHWAY_STOPS, type HighwayStop } from './highway/stops'
 import { fetchEcosystemTelemetry, type EcosystemTelemetry } from './services/status'
-import { renderDrawer, type DrawerFooterOpts, type DrawerView } from './ui/renderers'
+import {
+  renderDrawer,
+  type DrawerDisplayMode,
+  type DrawerFooterOpts,
+  type DrawerView,
+} from './ui/renderers'
 
 type ActiveWorld = 'highway' | 'crane'
 
@@ -104,18 +109,45 @@ app.innerHTML = `
         </nav>
 
         <!-- WORLD 2: Scalable Giant Crane Yard Navigation Bar -->
-        <nav class="hud-panel route-bar is-hidden-ui" id="crane-route-bar" aria-label="Container Terminal Crane Yard">
+        <nav class="hud-panel route-bar has-dropdowns is-hidden-ui" id="crane-route-bar" aria-label="Container Terminal Crane Yard">
           <button type="button" class="route-pill is-port-back" id="btn-back-to-highway-world">← Drive Highway</button>
-          <select id="crane-category-filter" class="port-select" aria-label="Filter containers by category">
-            <option value="all">All Containers (${PROJECTS.length})</option>
-            <option value="data-ai">Data &amp; AI</option>
-            <option value="vps">VPS Realtime</option>
-            <option value="edge">Cloudflare Edge</option>
-          </select>
-          <select id="crane-project-select" class="port-select" aria-label="Auto-crane grab and scan project">
-            <option value="">Auto-Crane Grab &amp; Scan…</option>
-            ${PROJECTS.map((p) => `<option value="${p.slug}">${p.index} · ${p.name}</option>`).join('')}
-          </select>
+
+          <div class="hud-dropdown" id="dd-category">
+            <button type="button" class="hud-dropdown-btn" id="btn-dd-category" aria-haspopup="listbox" aria-expanded="false">
+              <span class="dd-dot" id="dd-category-dot" style="color:#f59e0b;background:#f59e0b;"></span>
+              <span id="dd-category-label">All Containers (${PROJECTS.length})</span>
+              <span class="dd-caret">▾</span>
+            </button>
+            <div class="hud-dropdown-menu" id="dd-category-menu" role="listbox">
+              <div class="hud-dropdown-head">FILTER TERMINAL BAYS</div>
+              <button type="button" class="hud-dropdown-item is-selected" data-cat-value="all" data-cat-color="#f59e0b" data-cat-label="All Containers (${PROJECTS.length})">
+                <span class="dd-item-left"><span class="dd-dot" style="color:#f59e0b;background:#f59e0b;"></span><span><span class="dd-title">All Containers</span><span class="dd-sub">Full edmarod.com ecosystem</span></span></span>
+                <span class="dd-badge">${PROJECTS.length}</span>
+              </button>
+              <button type="button" class="hud-dropdown-item" data-cat-value="data-ai" data-cat-color="#10b981" data-cat-label="Data &amp; AI (${PROJECTS.filter((p) => p.category === 'data-ai').length})">
+                <span class="dd-item-left"><span class="dd-dot" style="color:#10b981;background:#10b981;"></span><span><span class="dd-title">Data &amp; AI</span><span class="dd-sub">Lakehouse, ML &amp; AI Agents</span></span></span>
+                <span class="dd-badge">${PROJECTS.filter((p) => p.category === 'data-ai').length}</span>
+              </button>
+              <button type="button" class="hud-dropdown-item" data-cat-value="vps" data-cat-color="#f97316" data-cat-label="VPS Realtime (${PROJECTS.filter((p) => p.category === 'vps').length})">
+                <span class="dd-item-left"><span class="dd-dot" style="color:#f97316;background:#f97316;"></span><span><span class="dd-title">VPS Realtime</span><span class="dd-sub">Dockerized backends &amp; sockets</span></span></span>
+                <span class="dd-badge">${PROJECTS.filter((p) => p.category === 'vps').length}</span>
+              </button>
+              <button type="button" class="hud-dropdown-item" data-cat-value="edge" data-cat-color="#38bdf8" data-cat-label="Cloudflare Edge (${PROJECTS.filter((p) => p.category === 'edge').length})">
+                <span class="dd-item-left"><span class="dd-dot" style="color:#38bdf8;background:#38bdf8;"></span><span><span class="dd-title">Cloudflare Edge</span><span class="dd-sub">Workers, D1 &amp; Static Assets</span></span></span>
+                <span class="dd-badge">${PROJECTS.filter((p) => p.category === 'edge').length}</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="hud-dropdown" id="dd-project">
+            <button type="button" class="hud-dropdown-btn is-crane-cta" id="btn-dd-project" aria-haspopup="listbox" aria-expanded="false">
+              <span>🏗️</span>
+              <span id="dd-project-label">Auto-Crane Grab &amp; Scan</span>
+              <span class="dd-caret">▾</span>
+            </button>
+            <div class="hud-dropdown-menu" id="dd-project-menu" role="listbox"></div>
+          </div>
+
           <button type="button" class="route-pill" id="btn-crane-directory">All Projects Grid</button>
         </nav>
 
@@ -266,8 +298,14 @@ const btnMute = document.getElementById('btn-mute')!
 
 const craneRouteBar = document.getElementById('crane-route-bar')!
 const craneBottom = document.getElementById('crane-bottom')!
-const craneCategoryFilter = document.getElementById('crane-category-filter') as HTMLSelectElement
-const craneProjectSelect = document.getElementById('crane-project-select') as HTMLSelectElement
+const ddCategory = document.getElementById('dd-category')!
+const btnDdCategory = document.getElementById('btn-dd-category')!
+const ddCategoryDot = document.getElementById('dd-category-dot')!
+const ddCategoryLabel = document.getElementById('dd-category-label')!
+const ddCategoryMenu = document.getElementById('dd-category-menu')!
+const ddProject = document.getElementById('dd-project')!
+const btnDdProject = document.getElementById('btn-dd-project')!
+const ddProjectMenu = document.getElementById('dd-project-menu')!
 const craneScannedVal = document.getElementById('crane-scanned-val')!
 const craneStatusKicker = document.getElementById('crane-status-kicker')!
 const craneStatusName = document.getElementById('crane-status-name')!
@@ -289,6 +327,11 @@ let isCrashed = false
 let currentDrawerView: DrawerView | null = null
 let currentDrawerStop: HighwayStop | undefined
 let currentDrawerProject: Project | undefined
+let drawerMode: DrawerDisplayMode = 'conveyor'
+let drawerPackageIndex = 0
+let drawerPackageCount = 0
+let selectedCategory = 'all'
+let craneInspectedSlugs: string[] = []
 const drawerHistory: DrawerView[] = []
 
 window.addEventListener('pointerdown', () => sharedAudio.unlock(), { once: true })
@@ -351,15 +394,52 @@ function showCrashModal(summary: CrashSummary): void {
   crashModal.setAttribute('aria-hidden', 'false')
 }
 
-function populateProjectSelect(cat: string): void {
-  const list = cat === 'all' ? PROJECTS : PROJECTS.filter((p) => p.category === cat)
-  craneProjectSelect.innerHTML =
-    `<option value="">Auto-Crane Grab & Scan (${list.length})…</option>` +
-    list.map((p) => `<option value="${p.slug}">${p.index} · ${p.name}</option>`).join('')
+function closeAllDropdowns(): void {
+  ddCategory.classList.remove('is-open')
+  btnDdCategory.setAttribute('aria-expanded', 'false')
+  ddProject.classList.remove('is-open')
+  btnDdProject.setAttribute('aria-expanded', 'false')
+}
+
+function renderProjectDropdownItems(): void {
+  const list =
+    selectedCategory === 'all'
+      ? PROJECTS
+      : PROJECTS.filter((p) => p.category === selectedCategory)
+
+  ddProjectMenu.innerHTML =
+    `<div class="hud-dropdown-head">AUTO-CRANE GRAB &amp; SCAN (${list.length})</div>` +
+    list
+      .map((p) => {
+        const scanned = craneInspectedSlugs.includes(p.slug)
+        return `
+        <button type="button" class="hud-dropdown-item" data-auto-scan-slug="${p.slug}">
+          <span class="dd-item-left">
+            <span class="dd-dot" style="color:${p.accentHex};background:${p.accentHex};"></span>
+            <span>
+              <span class="dd-title">${p.index} · ${p.name}</span>
+              <span class="dd-sub">${p.phase}</span>
+            </span>
+          </span>
+          ${scanned ? '<span class="dd-check">✓ SCANNED</span>' : '<span class="dd-badge">GRAB</span>'}
+        </button>`
+      })
+      .join('')
+}
+
+renderProjectDropdownItems()
+
+function dispense3DPackage(accentHex: string): void {
+  if (activeWorld === 'highway') {
+    highwayGame?.dispenseActiveDepotPackage(accentHex)
+  } else if (activeWorld === 'crane') {
+    craneYard?.dispensePackage(accentHex)
+  }
 }
 
 function switchWorld(target: ActiveWorld, scanSlugAfter?: string): void {
   if (activeWorld === target && !scanSlugAfter) return
+  closeAllDropdowns()
   hideCrashModal()
   setPauseModalOpen(false)
   highwayGame?.setUserPaused(false)
@@ -405,7 +485,7 @@ function switchWorld(target: ActiveWorld, scanSlugAfter?: string): void {
   }, 240)
 }
 
-function renderCurrentDrawer(): void {
+function renderCurrentDrawer(trigger3DDispense = false): void {
   if (!currentDrawerView) return
   let footer: DrawerFooterOpts
 
@@ -414,7 +494,7 @@ function renderCurrentDrawer(): void {
     const idx = currentDrawerProject ? PROJECTS.findIndex((p) => p.slug === currentDrawerProject!.slug) : -1
     const nextProj = idx >= 0 ? PROJECTS[(idx + 1) % PROJECTS.length] : PROJECTS[0]
     footer = {
-      backLabel: '← Back to Crane Yard',
+      backLabel: '← Return Container to Bay',
       canGoBackSection: drawerHistory.length > 0,
       nextProjectSlug: nextProj.slug,
       nextActionLabel: `Auto-Scan Next: ${nextProj.shortName} 🏗️`,
@@ -430,13 +510,25 @@ function renderCurrentDrawer(): void {
     }
   }
 
-  drawerSheet.innerHTML = renderDrawer(currentDrawerView, telemetry, footer)
+  const rendered = renderDrawer(currentDrawerView, telemetry, footer, {
+    mode: drawerMode,
+    packageIndex: drawerPackageIndex,
+  })
+  drawerPackageCount = rendered.packageCount
+  drawerPackageIndex = rendered.activeIndex
+
+  drawerSheet.innerHTML = rendered.html
   drawerSheet.classList.add('is-open')
   drawerSheet.setAttribute('aria-hidden', 'false')
   drawerBackdrop.classList.add('is-open')
+
+  if (trigger3DDispense && drawerMode === 'conveyor' && rendered.packageCount > 0) {
+    dispense3DPackage(rendered.activeAccent)
+  }
 }
 
 function openDrawer(view: DrawerView, stop?: HighwayStop, project?: Project, pushHistory = false): void {
+  closeAllDropdowns()
   hideCrashModal()
   setPauseModalOpen(false)
   highwayGame?.setUserPaused(false)
@@ -446,9 +538,13 @@ function openDrawer(view: DrawerView, stop?: HighwayStop, project?: Project, pus
     drawerHistory.length = 0
   }
   currentDrawerView = view
+  drawerPackageIndex = 0
   if (stop !== undefined) currentDrawerStop = stop
   if (project !== undefined) currentDrawerProject = project
-  renderCurrentDrawer()
+  // In World 2, CraneYardWorld already dispenses Package 01 right when scanning finishes;
+  // in World 1, dispense Package 01 immediately down the depot's 3D conveyor belt!
+  const autoDispense = activeWorld === 'highway' && view.kind !== 'projects-all'
+  renderCurrentDrawer(autoDispense)
 }
 
 function goBackDrawerSection(): void {
@@ -458,7 +554,8 @@ function goBackDrawerSection(): void {
     return
   }
   currentDrawerView = prev
-  renderCurrentDrawer()
+  drawerPackageIndex = 0
+  renderCurrentDrawer(activeWorld === 'highway' && prev.kind !== 'projects-all')
 }
 
 function closeDrawer(): void {
@@ -545,6 +642,10 @@ async function bootstrapApp(): Promise<void> {
     },
     onHudUpdate: (hud: CraneHudSnapshot) => {
       craneScannedVal.textContent = `${hud.inspectedCount}/${hud.totalProjects}`
+      if (hud.inspectedSlugs.length !== craneInspectedSlugs.length) {
+        craneInspectedSlugs = hud.inspectedSlugs
+        renderProjectDropdownItems()
+      }
       if (hud.carryingProject) {
         craneStatusKicker.textContent = `📦 CARRYING: ${hud.carryingProject.name.toUpperCase()}`
         craneStatusName.textContent = hud.overScanner
@@ -607,16 +708,53 @@ highwayRouteBar.addEventListener('click', (e) => {
 
 document.getElementById('btn-back-to-highway-world')!.addEventListener('click', () => switchWorld('highway'))
 
-craneCategoryFilter.addEventListener('change', () => {
-  populateProjectSelect(craneCategoryFilter.value)
-  craneCategoryFilter.blur()
+// Custom Golden-Hour Dropdowns (World 2 Crane Yard)
+btnDdCategory.addEventListener('click', (e) => {
+  e.stopPropagation()
+  const willOpen = !ddCategory.classList.contains('is-open')
+  closeAllDropdowns()
+  if (willOpen) {
+    ddCategory.classList.add('is-open')
+    btnDdCategory.setAttribute('aria-expanded', 'true')
+  }
 })
 
-craneProjectSelect.addEventListener('change', () => {
-  if (!craneProjectSelect.value) return
-  craneYard.autoGrabAndScan(craneProjectSelect.value)
-  craneProjectSelect.value = ''
-  craneProjectSelect.blur()
+btnDdProject.addEventListener('click', (e) => {
+  e.stopPropagation()
+  const willOpen = !ddProject.classList.contains('is-open')
+  closeAllDropdowns()
+  if (willOpen) {
+    ddProject.classList.add('is-open')
+    btnDdProject.setAttribute('aria-expanded', 'true')
+  }
+})
+
+ddCategoryMenu.addEventListener('click', (e) => {
+  const item = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-cat-value]')
+  if (!item?.dataset.catValue) return
+  selectedCategory = item.dataset.catValue
+  ddCategoryLabel.textContent = item.dataset.catLabel ?? 'All Containers'
+  const col = item.dataset.catColor ?? '#f59e0b'
+  ddCategoryDot.style.color = col
+  ddCategoryDot.style.background = col
+  ddCategoryMenu.querySelectorAll('.hud-dropdown-item').forEach((el) => el.classList.remove('is-selected'))
+  item.classList.add('is-selected')
+  renderProjectDropdownItems()
+  closeAllDropdowns()
+})
+
+ddProjectMenu.addEventListener('click', (e) => {
+  const item = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-auto-scan-slug]')
+  if (!item?.dataset.autoScanSlug) return
+  const slug = item.dataset.autoScanSlug
+  closeAllDropdowns()
+  craneYard.autoGrabAndScan(slug)
+})
+
+document.addEventListener('click', (e) => {
+  if (!(e.target as HTMLElement).closest('.hud-dropdown')) {
+    closeAllDropdowns()
+  }
 })
 
 document.getElementById('btn-crane-directory')!.addEventListener('click', () => openDrawer({ kind: 'projects-all' }))
@@ -676,6 +814,30 @@ drawerBackdrop.addEventListener('click', closeDrawer)
 
 drawerSheet.addEventListener('click', (e) => {
   const target = e.target as HTMLElement
+  const modeAttr = target.closest<HTMLElement>('[data-set-drawer-mode]')?.dataset.setDrawerMode
+  if (modeAttr === 'conveyor' || modeAttr === 'full') {
+    if (drawerMode !== modeAttr) {
+      drawerMode = modeAttr
+      renderCurrentDrawer(modeAttr === 'conveyor')
+    }
+    return
+  }
+  const pkgStepAttr = target.closest<HTMLElement>('[data-pkg-step]')?.dataset.pkgStep
+  if (pkgStepAttr && drawerPackageCount > 0) {
+    const delta = Number(pkgStepAttr)
+    drawerPackageIndex = (drawerPackageIndex + delta + drawerPackageCount) % drawerPackageCount
+    renderCurrentDrawer(true)
+    return
+  }
+  const pkgIdxAttr = target.closest<HTMLElement>('[data-pkg-idx]')?.dataset.pkgIdx
+  if (pkgIdxAttr !== undefined && drawerPackageCount > 0) {
+    const nextIdx = Number(pkgIdxAttr)
+    if (!Number.isNaN(nextIdx)) {
+      drawerPackageIndex = nextIdx
+      renderCurrentDrawer(true)
+    }
+    return
+  }
   if (target.closest('[data-drawer-back]')) {
     goBackDrawerSection()
     return
@@ -718,11 +880,25 @@ drawerSheet.addEventListener('click', (e) => {
 window.addEventListener('keydown', (e) => {
   sharedAudio.unlock()
   if (e.code === 'Escape') {
+    if (ddCategory.classList.contains('is-open') || ddProject.classList.contains('is-open')) {
+      closeAllDropdowns()
+      return
+    }
     if (drawerSheet.classList.contains('is-open')) {
       closeDrawer()
     } else if (activeWorld === 'highway' && !isCrashed) {
       toggleHighwayPause()
     }
+  } else if (
+    drawerSheet.classList.contains('is-open') &&
+    drawerMode === 'conveyor' &&
+    drawerPackageCount > 1 &&
+    (e.code === 'ArrowLeft' || e.code === 'ArrowRight')
+  ) {
+    e.preventDefault()
+    const delta = e.code === 'ArrowRight' ? 1 : -1
+    drawerPackageIndex = (drawerPackageIndex + delta + drawerPackageCount) % drawerPackageCount
+    renderCurrentDrawer(true)
   } else if (e.code === 'KeyT' && !drawerSheet.classList.contains('is-open')) {
     cycleTimeOfDay()
   } else if (isCrashed && activeWorld === 'highway' && (e.code === 'KeyR' || e.code === 'Space' || e.code === 'Enter')) {

@@ -326,6 +326,13 @@ export class HighwayGame {
     return next
   }
 
+  dispenseActiveDepotPackage(accentHex: string): void {
+    if (this.activeDepot) {
+      this.activeDepot.dispensePackage(accentHex)
+      this.audio.playPackageScan()
+    }
+  }
+
   private buildHighwayWorld(): void {
     const ground = new THREE.Mesh(
       new THREE.PlaneGeometry(560, ROUTE_LOOP_LENGTH + 1100),

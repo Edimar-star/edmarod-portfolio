@@ -25,6 +25,10 @@ type CraneState =
   | 'scanning'
   | 'auto-move-pickup'
   | 'auto-move-scanner'
+  | 'auto-return-grab'
+  | 'auto-return-lift'
+  | 'auto-return-move'
+  | 'auto-return-drop'
 
 export interface CraneHudSnapshot {
   inspectedCount: number
@@ -150,10 +154,14 @@ export class CraneYardWorld {
   private reticleMat!: THREE.MeshBasicMaterial
   private laserBeamMat!: THREE.MeshBasicMaterial
 
-  // Holographic Scanner Pad & sweep effect
+  // Holographic Scanner Pad, sweep effect & 3D Package Conveyor Machine
   private scannerBeamRing!: THREE.Mesh
   private scannerSweepPlane!: THREE.Mesh
   private scannerSweepMat!: THREE.MeshBasicMaterial
+  private readonly scannerConveyor = new THREE.Group()
+  private readonly scannerRollers: THREE.Mesh[] = []
+  private activeScannerParcel: { mesh: THREE.Group; progress: number } | null = null
+  private queuedNextSlug: string | null = null
 
   private readonly slots: ContainerSlot[] = []
   private readonly sparks: { mesh: THREE.Mesh; vx: number; vy: number; vz: number; life: number }[] = []
@@ -375,6 +383,40 @@ export class CraneYardWorld {
     this.scannerSweepPlane.position.set(SCANNER_X, 0.4, SCANNER_Z)
     this.scannerSweepPlane.visible = false
     this.scene.add(this.scannerSweepPlane)
+
+    // 3D Package Conveyor & Unpacking Machine extending right (+X) from the Scanner Pad!
+    this.scannerConveyor.position.set(SCANNER_X + 4.3, 0, SCANNER_Z)
+    const convFrameMat = new THREE.MeshStandardMaterial({ color: '#242030', roughness: 0.5, metalness: 0.48 })
+    const convDeck = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.55, 2.2), convFrameMat)
+    convDeck.position.set(3.4, 0.32, 0)
+    convDeck.castShadow = true
+    convDeck.receiveShadow = true
+    this.scannerConveyor.add(convDeck)
+
+    const rollerMat = new THREE.MeshStandardMaterial({ color: '#94a3b8', metalness: 0.72, roughness: 0.28 })
+    const rollerGeo = new THREE.CylinderGeometry(0.11, 0.11, 1.9, 8)
+    for (let r = 0; r < 9; r++) {
+      const roller = new THREE.Mesh(rollerGeo, rollerMat)
+      roller.rotation.x = Math.PI / 2
+      roller.position.set(0.6 + r * 0.7, 0.62, 0)
+      this.scannerConveyor.add(roller)
+      this.scannerRollers.push(roller)
+    }
+
+    const archMat = new THREE.MeshStandardMaterial({
+      color: '#38bdf8',
+      emissive: '#0284c7',
+      emissiveIntensity: 1.4,
+    })
+    for (const sz of [-1.1, 1.1]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.24, 2.3, 0.18), archMat)
+      leg.position.set(3.4, 1.48, sz)
+      this.scannerConveyor.add(leg)
+    }
+    const archTop = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.24, 2.4), archMat)
+    archTop.position.set(3.4, 2.6, 0)
+    this.scannerConveyor.add(archTop)
+    this.scene.add(this.scannerConveyor)
 
     // Your painted EDMAROD Semi-Truck parked proudly beside the Scanner Pad!
     const parkedTruck = new TruckRig(this.assets)
@@ -686,12 +728,38 @@ export class CraneYardWorld {
     }
   }
 
+  dispensePackage(accentHex: string): void {
+    if (this.activeScannerParcel) {
+      this.scannerConveyor.remove(this.activeScannerParcel.mesh)
+    }
+    const crate = this.assets.clone('box', { targetHeight: 1.05, tintHex: accentHex, tintStrength: 0.5 })
+    const stripe = new THREE.Mesh(
+      new THREE.BoxGeometry(1.12, 0.16, 1.12),
+      new THREE.MeshStandardMaterial({ color: accentHex, emissive: accentHex, emissiveIntensity: 0.9 }),
+    )
+    stripe.position.y = 0.55
+    crate.add(stripe)
+    crate.position.set(0.4, 0.72, 0)
+    this.scannerConveyor.add(crate)
+    this.activeScannerParcel = { mesh: crate, progress: 0 }
+    this.audio.playPackageScan()
+  }
+
+  /**
+   * Closing / deselecting a scanned container triggers the REAL reverse crane animation:
+   * lowers spreader -> clamps container on Scanner Pad -> lifts -> carries back to its home bay -> lowers!
+   */
   setDrawerOpen(open: boolean): void {
     this.drawerOpen = open
-    // When closing the drawer after scanning a container, cleanly return it to its bay slot so the Scanner Pad is ready!
-    if (!open && this.carriedSlot) {
-      this.carriedSlot.mesh.position.copy(this.carriedSlot.homePos)
-      this.carriedSlot = null
+    if (!open && this.carriedSlot && this.craneState === 'manual') {
+      if (this.activeScannerParcel) {
+        this.scannerConveyor.remove(this.activeScannerParcel.mesh)
+        this.activeScannerParcel = null
+      }
+      this.trolleyX = SCANNER_X
+      this.bridgeZ = SCANNER_Z
+      this.craneState = 'auto-return-grab'
+      this.callbacks.onEventToast(`🏗️ RETURNING ${this.carriedSlot.project.shortName.toUpperCase()} TO BAY…`, 'gold')
     }
   }
 
@@ -722,12 +790,28 @@ export class CraneYardWorld {
     if (!slot) return
     this.drawerOpen = false
 
-    // If already carrying another container, place that one back home cleanly
-    if (this.carriedSlot && this.carriedSlot !== slot) {
-      this.carriedSlot.mesh.position.copy(this.carriedSlot.homePos)
-      this.carriedSlot = null
+    // If that exact container is already on the Scanner Pad, simply re-open & dispense!
+    if (this.carriedSlot && this.carriedSlot === slot) {
+      this.drawerOpen = true
+      this.dispensePackage(slot.project.accentHex)
+      this.callbacks.onProjectScanned(slot.project)
+      return
     }
 
+    // If a different container is currently sitting on the Scanner Pad, gracefully return it first, then auto-fetch the next one!
+    if (this.carriedSlot && this.carriedSlot !== slot) {
+      if (this.activeScannerParcel) {
+        this.scannerConveyor.remove(this.activeScannerParcel.mesh)
+        this.activeScannerParcel = null
+      }
+      this.queuedNextSlug = slug
+      this.trolleyX = SCANNER_X
+      this.bridgeZ = SCANNER_Z
+      this.craneState = 'auto-return-grab'
+      return
+    }
+
+    this.queuedNextSlug = null
     this.pendingTargetSlot = slot
     this.isAutoSequence = true
     this.applySpreaderDrop(3.2)
@@ -906,14 +990,63 @@ export class CraneYardWorld {
         const proj = this.carriedSlot.project
         this.craneState = 'manual'
         this.drawerOpen = true
+        this.dispensePackage(proj.accentHex)
         this.callbacks.onProjectScanned(proj)
+      }
+    } else if (this.craneState === 'auto-return-grab' && this.carriedSlot) {
+      // Phase 1 of deselection unload: lower magnetic spreader onto container on Scanner Pad
+      this.applySpreaderDrop(this.spreaderDrop + 18 * dt)
+      if (this.spreaderDrop >= grabDropTarget) {
+        this.applySpreaderDrop(grabDropTarget)
+        this.audio.playCraneUnload()
+        this.spawnSparks(SCANNER_X, 2.5, SCANNER_Z, '#fde047')
+        this.craneState = 'auto-return-lift'
+      }
+    } else if (this.craneState === 'auto-return-lift' && this.carriedSlot) {
+      // Phase 2: Hoist container clear of Scanner Pad
+      this.applySpreaderDrop(this.spreaderDrop - 17 * dt)
+      if (this.spreaderDrop <= carryDropTarget) {
+        this.applySpreaderDrop(carryDropTarget)
+        this.craneState = 'auto-return-move'
+      }
+    } else if (this.craneState === 'auto-return-move' && this.carriedSlot) {
+      // Phase 3: Roll giant bridge & trolley smoothly back to container's home bay!
+      const hx = this.carriedSlot.homePos.x
+      const hz = this.carriedSlot.homePos.z
+      this.trolleyX = THREE.MathUtils.lerp(this.trolleyX, hx, Math.min(1, dt * 5.4))
+      this.bridgeZ = THREE.MathUtils.lerp(this.bridgeZ, hz, Math.min(1, dt * 5.4))
+      if (Math.hypot(this.trolleyX - hx, this.bridgeZ - hz) < 0.25) {
+        this.trolleyX = hx
+        this.bridgeZ = hz
+        this.craneState = 'auto-return-drop'
+      }
+    } else if (this.craneState === 'auto-return-drop' && this.carriedSlot) {
+      // Phase 4: Lower container cleanly onto its home bay pad and release!
+      this.applySpreaderDrop(this.spreaderDrop + 18 * dt)
+      if (this.spreaderDrop >= grabDropTarget) {
+        this.carriedSlot.mesh.position.copy(this.carriedSlot.homePos)
+        this.spawnSparks(this.carriedSlot.homePos.x, 0.8, this.carriedSlot.homePos.z, '#fde047')
+        this.audio.playToken()
+        this.carriedSlot = null
+        this.applySpreaderDrop(carryDropTarget)
+        this.craneState = 'manual'
+        if (this.queuedNextSlug) {
+          const next = this.queuedNextSlug
+          this.queuedNextSlug = null
+          this.autoGrabAndScan(next)
+        }
       }
     }
 
     // Apply physical transforms to giant bridge, trolley & carried container!
     this.gantryBridge.position.z = this.bridgeZ
     this.trolleyGroup.position.x = this.trolleyX
-    if (this.carriedSlot && this.craneState !== 'scanning') {
+    const containerLockedToSpreader =
+      this.carriedSlot &&
+      this.craneState !== 'scanning' &&
+      this.craneState !== 'auto-return-grab' &&
+      !(this.craneState === 'manual' && this.drawerOpen)
+    if (containerLockedToSpreader && this.carriedSlot) {
       const containerBottomY = Math.max(0.08, CRANE_TOP_Y - this.spreaderDrop - 2.65)
       this.carriedSlot.mesh.position.set(this.trolleyX, containerBottomY, this.bridgeZ)
     }
@@ -936,6 +1069,16 @@ export class CraneYardWorld {
     this.reticleMat.color.set(reticleColor)
     this.laserBeamMat.color.set(reticleColor)
     this.targetReticle.visible = this.craneState === 'manual'
+
+    // Animate 3D package rolling out of the scanned container down the conveyor belt!
+    if (this.activeScannerParcel) {
+      this.activeScannerParcel.progress = Math.min(1, this.activeScannerParcel.progress + dt * 1.45)
+      const ease = 1 - Math.pow(1 - this.activeScannerParcel.progress, 2.4)
+      this.activeScannerParcel.mesh.position.x = THREE.MathUtils.lerp(0.4, 5.4, ease)
+      for (const r of this.scannerRollers) {
+        r.rotation.z -= dt * (this.activeScannerParcel.progress < 1 ? 8 : 0.4)
+      }
+    }
 
     // Pulse scanner ring & container bays
     ;(this.scannerBeamRing.material as THREE.MeshBasicMaterial).opacity =

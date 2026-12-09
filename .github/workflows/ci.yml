@@ -27,3 +27,6 @@ jobs:
           test -f dist/models/industrial/Textures/colormap.png
           test -f dist/models/roads/Textures/colormap.png
           test -f dist/models/nature/Stork.glb
+          test -f dist/audio/chill-lofi.mp3
+          test -f dist/audio/night-prowler.mp3
+          test -f dist/audio/cyberpunk.mp3
