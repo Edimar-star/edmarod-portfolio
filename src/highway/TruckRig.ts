@@ -403,22 +403,25 @@ export class TruckRig {
     isBoosting: boolean,
     elapsed: number,
   ): void {
-    const targetSteer = THREE.MathUtils.clamp(-lateralVelocity * 0.055, -0.35, 0.35)
-    const cabRoll = THREE.MathUtils.clamp(lateralVelocity * 0.0085, -0.075, 0.075)
-    this.tractorGroup.rotation.z = THREE.MathUtils.lerp(this.tractorGroup.rotation.z, cabRoll, Math.min(1, dt * 10))
+    // Realistic kinematic cab steering, suspension body roll, and trailing articulated trailer sway!
+    const targetSteer = THREE.MathUtils.clamp(-lateralVelocity * 0.052, -0.38, 0.38)
+    const cabRoll = THREE.MathUtils.clamp(lateralVelocity * 0.0072, -0.065, 0.065)
+    this.tractorGroup.rotation.z = THREE.MathUtils.lerp(this.tractorGroup.rotation.z, cabRoll, Math.min(1, dt * 8))
+    // Keep tractor local yaw subtle because HighwayGame now rotates the full rig smoothly along the real heading!
     this.tractorGroup.rotation.y = THREE.MathUtils.lerp(
       this.tractorGroup.rotation.y,
-      -lateralVelocity * 0.018,
-      Math.min(1, dt * 10),
+      -lateralVelocity * 0.006,
+      Math.min(1, dt * 8),
     )
 
     const vib = Math.sin(elapsed * 26) * (0.008 + Math.min(speed, 40) * 0.0005)
     this.tractorGroup.position.y = vib
 
-    const desiredTrailerYaw = THREE.MathUtils.clamp(lateralVelocity * 0.026, -0.24, 0.24)
-    this.trailerYaw = THREE.MathUtils.lerp(this.trailerYaw, desiredTrailerYaw, Math.min(1, dt * 4.5))
+    // Articulated 5th-wheel trailer lags realistically behind cab turns (true semi-truck follow!)
+    const desiredTrailerYaw = THREE.MathUtils.clamp(lateralVelocity * 0.024, -0.22, 0.22)
+    this.trailerYaw = THREE.MathUtils.lerp(this.trailerYaw, desiredTrailerYaw, Math.min(1, dt * 3.4))
     this.trailerPivot.rotation.y = this.trailerYaw
-    this.trailerPivot.rotation.z = cabRoll * 0.55
+    this.trailerPivot.rotation.z = cabRoll * 0.45
 
     const wheelDelta = speed * dt * 1.15
     for (const w of this.cabSpinWheels) w.rotation.x += wheelDelta
