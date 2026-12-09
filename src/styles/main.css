@@ -474,6 +474,44 @@ body,
   color: var(--sunset-muted);
 }
 
+.turbo-meter {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 92px;
+  padding-right: 14px;
+  border-right: 1px solid var(--dusk-border);
+}
+
+.turbo-head {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  color: #7dd3fc;
+}
+
+.turbo-track {
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(255, 245, 230, 0.14);
+  overflow: hidden;
+}
+
+.turbo-fill {
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #0ea5e9, #38bdf8, #fde047);
+  transition: width 0.08s linear;
+}
+
+.turbo-fill.is-cooling {
+  background: linear-gradient(90deg, #ef4444, #f97316);
+}
+
 .next-stop-box {
   display: flex;
   flex-direction: column;

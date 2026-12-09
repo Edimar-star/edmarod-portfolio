@@ -98,7 +98,7 @@ app.innerHTML = `
           <button type="button" class="route-pill" id="btn-port-directory">All Projects Grid</button>
         </nav>
 
-        <!-- Right Controls: Score + Horn + Time-of-Day + Auto-Pilot + Music + SFX -->
+        <!-- Right Controls: Score + Horn + Lights + Sky + Auto-Pilot + Music/Track + SFX -->
         <div class="hud-panel hud-right-tools" id="shared-tools">
           <div class="score-block" id="highway-score-block">
             <span class="score-label">SCORE</span>
@@ -108,11 +108,13 @@ app.innerHTML = `
             <span class="score-label">DELIVERED</span>
             <span class="score-val" id="port-delivered-val">0/${PROJECTS.length}</span>
           </div>
-          <button type="button" class="hud-btn" id="btn-horn" title="Blast Air Horn (H) — cars ahead yield lane!">📯 HORN</button>
-          <button type="button" class="hud-btn" id="btn-time" title="Cycle Sunset / Night / Sunrise / Day (T)">🌇 Sunset</button>
+          <button type="button" class="hud-btn" id="btn-horn" title="Blast Air Horn (H) — cars ahead yield lane!">📯</button>
+          <button type="button" class="hud-btn is-active" id="btn-lights" title="Toggle Truck Headlights (L)">💡</button>
+          <button type="button" class="hud-btn" id="btn-time" title="Cycle Sunset / Night / Sunrise / Day (T)">🌇</button>
           <button type="button" class="hud-btn" id="btn-autopilot" title="Toggle Auto-Pilot (P)">AUTO</button>
-          <button type="button" class="hud-btn is-active" id="btn-music" title="Toggle Synthwave Driving Music">🎵 ON</button>
-          <button type="button" class="hud-btn" id="btn-mute" title="Toggle Engine &amp; SFX">🔊 ON</button>
+          <button type="button" class="hud-btn is-active" id="btn-music" title="Toggle Driving Music">🎵 ON</button>
+          <button type="button" class="hud-btn" id="btn-next-track" title="Switch Music Track">⏭</button>
+          <button type="button" class="hud-btn" id="btn-mute" title="Toggle Engine &amp; SFX">🔊</button>
         </div>
       </div>
 
@@ -122,6 +124,15 @@ app.innerHTML = `
           <div class="speed-gauge">
             <span id="hud-speed" class="speed-num">80</span>
             <span class="speed-unit">KM/H</span>
+          </div>
+          <div class="turbo-meter" title="Hold Space/Shift for Turbo · Grab Cyan Cells to refill">
+            <div class="turbo-head">
+              <span>⚡ TURBO</span>
+              <span id="hud-turbo-pct">100%</span>
+            </div>
+            <div class="turbo-track">
+              <div id="hud-turbo-fill" class="turbo-fill"></div>
+            </div>
           </div>
           <div class="next-stop-box">
             <span id="hud-next-kicker" class="next-stop-kicker">NEXT EXIT · 200M</span>
@@ -141,9 +152,9 @@ app.innerHTML = `
           <span><span class="key-cap">A</span>/<span class="key-cap">D</span> Steer</span>
           <span><span class="key-cap">SPACE</span> Turbo</span>
           <span><span class="key-cap">H</span> Horn</span>
+          <span><span class="key-cap">L</span> Lights</span>
           <span><span class="key-cap">T</span> Sky</span>
           <span><span class="key-cap">E</span> Exit</span>
-          <span><span class="key-cap">P</span> Auto</span>
         </div>
 
         <div class="touch-controls">
@@ -214,14 +225,18 @@ const highwayBottom = document.getElementById('highway-bottom')!
 const hudScore = document.getElementById('hud-score')!
 const hudCombo = document.getElementById('hud-combo')!
 const hudSpeed = document.getElementById('hud-speed')!
+const hudTurboPct = document.getElementById('hud-turbo-pct')!
+const hudTurboFill = document.getElementById('hud-turbo-fill')!
 const hudNextKicker = document.getElementById('hud-next-kicker')!
 const hudNextName = document.getElementById('hud-next-name')!
 const dockPrompt = document.getElementById('dock-prompt')!
 const dockTitle = document.getElementById('dock-title')!
 const btnHorn = document.getElementById('btn-horn')!
+const btnLights = document.getElementById('btn-lights')!
 const btnTime = document.getElementById('btn-time')!
 const btnAutopilot = document.getElementById('btn-autopilot')!
 const btnMusic = document.getElementById('btn-music')!
+const btnNextTrack = document.getElementById('btn-next-track')!
 const btnMute = document.getElementById('btn-mute')!
 
 const portRouteBar = document.getElementById('port-route-bar')!
@@ -244,7 +259,12 @@ let highwayGame!: HighwayGame
 let portWorld!: ProjectsPortWorld
 let isCrashed = false
 
-// Unlock Web Audio cleanly on first pointer/key gesture & blur clicked HUD buttons so Space NEVER misfires them!
+// Drawer navigation history stack so internal section buttons always have a working Back button!
+let currentDrawerView: DrawerView | null = null
+let currentDrawerStop: HighwayStop | undefined
+let currentDrawerProject: Project | undefined
+const drawerHistory: DrawerView[] = []
+
 window.addEventListener('pointerdown', () => sharedAudio.unlock(), { once: true })
 document.addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest('button')
@@ -272,7 +292,7 @@ function cycleTimeOfDay(): void {
   const preset = TIME_PRESETS[tod]
   highwayGame?.setTimeOfDay(tod)
   portWorld?.setTimeOfDay(tod)
-  btnTime.textContent = `${preset.icon} ${preset.label}`
+  btnTime.textContent = preset.icon
   showToast(`${preset.icon} SKY MODE: ${preset.label.toUpperCase()}`, 'gold')
 }
 
@@ -294,6 +314,8 @@ function showCrashModal(summary: CrashSummary): void {
 function switchWorld(target: ActiveWorld, deliverSlugAfter?: string): void {
   if (activeWorld === target && !deliverSlugAfter) return
   hideCrashModal()
+  drawerHistory.length = 0
+  currentDrawerView = null
   drawerSheet.classList.remove('is-open')
   drawerBackdrop.classList.remove('is-open')
 
@@ -309,6 +331,7 @@ function switchWorld(target: ActiveWorld, deliverSlugAfter?: string): void {
     highwayScoreBlock.classList.toggle('is-hidden-ui', isPort)
     highwayBottom.classList.toggle('is-hidden-ui', isPort)
     btnHorn.classList.toggle('is-hidden-ui', isPort)
+    btnLights.classList.toggle('is-hidden-ui', isPort)
     btnAutopilot.classList.toggle('is-hidden-ui', isPort)
 
     portRouteBar.classList.toggle('is-hidden-ui', !isPort)
@@ -332,36 +355,65 @@ function switchWorld(target: ActiveWorld, deliverSlugAfter?: string): void {
   }, 240)
 }
 
-function openDrawer(view: DrawerView, stop?: HighwayStop, project?: Project): void {
-  hideCrashModal()
+function renderCurrentDrawer(): void {
+  if (!currentDrawerView) return
   let footer: DrawerFooterOpts
 
   if (activeWorld === 'port') {
     portWorld.setDrawerOpen(true)
-    const idx = project ? PROJECTS.findIndex((p) => p.slug === project.slug) : -1
+    const idx = currentDrawerProject ? PROJECTS.findIndex((p) => p.slug === currentDrawerProject!.slug) : -1
     const nextProj = idx >= 0 ? PROJECTS[(idx + 1) % PROJECTS.length] : PROJECTS[0]
     footer = {
       backLabel: '← Back to Cargo Port',
+      canGoBackSection: drawerHistory.length > 0,
       nextProjectSlug: nextProj.slug,
       nextActionLabel: `Deliver Next: ${nextProj.shortName} 📦`,
     }
   } else {
-    const idx = stop ? HIGHWAY_STOPS.findIndex((s) => s.id === stop.id) : -1
+    const idx = currentDrawerStop ? HIGHWAY_STOPS.findIndex((s) => s.id === currentDrawerStop!.id) : -1
     const nextStop = idx >= 0 ? HIGHWAY_STOPS[(idx + 1) % HIGHWAY_STOPS.length] : HIGHWAY_STOPS[0]
     footer = {
-      backLabel: '← Reload Container & Back to Highway',
+      backLabel: '← Reload & Highway',
+      canGoBackSection: drawerHistory.length > 0,
       nextStopId: nextStop.id,
-      nextActionLabel: nextStop.opensWorld ? 'Enter Projects Port 📦 →' : `Next Exit: ${nextStop.shortLabel} →`,
+      nextActionLabel: nextStop.opensWorld ? 'Projects Port 📦 →' : `Next: ${nextStop.shortLabel} →`,
     }
   }
 
-  drawerSheet.innerHTML = renderDrawer(view, telemetry, footer)
+  drawerSheet.innerHTML = renderDrawer(currentDrawerView, telemetry, footer)
   drawerSheet.classList.add('is-open')
   drawerSheet.setAttribute('aria-hidden', 'false')
   drawerBackdrop.classList.add('is-open')
 }
 
+function openDrawer(view: DrawerView, stop?: HighwayStop, project?: Project, pushHistory = false): void {
+  hideCrashModal()
+  if (pushHistory && currentDrawerView) {
+    drawerHistory.push(currentDrawerView)
+  } else if (!pushHistory) {
+    drawerHistory.length = 0
+  }
+  currentDrawerView = view
+  if (stop !== undefined) currentDrawerStop = stop
+  if (project !== undefined) currentDrawerProject = project
+  renderCurrentDrawer()
+}
+
+function goBackDrawerSection(): void {
+  const prev = drawerHistory.pop()
+  if (!prev) {
+    closeDrawer()
+    return
+  }
+  currentDrawerView = prev
+  renderCurrentDrawer()
+}
+
 function closeDrawer(): void {
+  drawerHistory.length = 0
+  currentDrawerView = null
+  currentDrawerStop = undefined
+  currentDrawerProject = undefined
   drawerSheet.classList.remove('is-open')
   drawerSheet.setAttribute('aria-hidden', 'true')
   drawerBackdrop.classList.remove('is-open')
@@ -396,6 +448,10 @@ async function bootstrapApp(): Promise<void> {
       hudSpeed.classList.toggle('is-boost', hud.boosting)
       hudScore.textContent = hud.score.toLocaleString('en-US')
 
+      hudTurboPct.textContent = hud.turboCooling ? 'COOL' : `${hud.turboFuel}%`
+      hudTurboFill.style.width = `${hud.turboFuel}%`
+      hudTurboFill.classList.toggle('is-cooling', hud.turboCooling)
+
       if (hud.combo > 1) {
         hudCombo.style.display = 'inline-block'
         hudCombo.textContent = `×${hud.combo}`
@@ -406,11 +462,13 @@ async function bootstrapApp(): Promise<void> {
       hudNextKicker.textContent = `NEXT EXIT · ${hud.nextStopDistance}M · ${hud.deliveredCount}/${HIGHWAY_STOPS.length} VISITED`
       hudNextName.textContent = `${hud.nextStop.index} · ${hud.nextStop.title}`
 
+      btnLights.classList.toggle('is-active', hud.headlightsOn)
       btnAutopilot.classList.toggle('is-active', hud.autopilot)
-      btnAutopilot.textContent = hud.autopilot ? 'AUTO: ON' : 'AUTO'
-      btnMute.textContent = hud.sfxMuted ? '🔇 OFF' : '🔊 ON'
+      btnAutopilot.textContent = hud.autopilot ? 'AUTO:ON' : 'AUTO'
+      btnMute.textContent = hud.sfxMuted ? '🔇' : '🔊'
       btnMusic.classList.toggle('is-active', hud.musicEnabled)
       btnMusic.textContent = hud.musicEnabled ? '🎵 ON' : '🎵 OFF'
+      btnNextTrack.title = `Next Track (Now: ${hud.trackName})`
 
       const pills = highwayRouteBar.querySelectorAll<HTMLButtonElement>('[data-stop-id]')
       for (const pill of pills) {
@@ -453,7 +511,7 @@ async function bootstrapApp(): Promise<void> {
   })
 
   loader.classList.add('is-hidden')
-  showToast('READY! PRESS [H] TO HONK · [T] FOR DAY/NIGHT · [SPACE] TURBO', 'gold')
+  showToast('READY! [H] HORN · [L] LIGHTS · [T] SKY · [⏭] CHANGE MUSIC', 'gold')
 
   void fetchEcosystemTelemetry().then((data) => {
     if (!data) return
@@ -507,23 +565,39 @@ document.getElementById('btn-retry-run')!.addEventListener('click', () => {
 document.getElementById('btn-crash-port')!.addEventListener('click', () => switchWorld('port'))
 
 btnHorn.addEventListener('click', () => highwayGame.honkHorn())
+btnLights.addEventListener('click', () => highwayGame.toggleHeadlights())
 btnTime.addEventListener('click', () => cycleTimeOfDay())
 btnAutopilot.addEventListener('click', () => highwayGame.toggleAutopilot())
+
 btnMusic.addEventListener('click', () => {
   const on = sharedAudio.toggleMusic()
   btnMusic.classList.toggle('is-active', on)
   btnMusic.textContent = on ? '🎵 ON' : '🎵 OFF'
+  showToast(on ? `🎵 PLAYING: ${sharedAudio.getCurrentTrack().name.toUpperCase()}` : '🎵 MUSIC PAUSED', 'gold')
 })
+
+btnNextTrack.addEventListener('click', () => {
+  const track = sharedAudio.nextTrack()
+  btnMusic.classList.add('is-active')
+  btnMusic.textContent = '🎵 ON'
+  showToast(`🎵 TRACK: ${track.name.toUpperCase()}`, 'emerald')
+})
+
 btnMute.addEventListener('click', () => {
   const muted = sharedAudio.toggleSfxMute()
-  btnMute.textContent = muted ? '🔇 OFF' : '🔊 ON'
+  btnMute.textContent = muted ? '🔇' : '🔊'
 })
+
 document.getElementById('btn-dock-now')!.addEventListener('click', () => highwayGame.dockNearestStop())
 
 drawerBackdrop.addEventListener('click', closeDrawer)
 
 drawerSheet.addEventListener('click', (e) => {
   const target = e.target as HTMLElement
+  if (target.closest('[data-drawer-back]')) {
+    goBackDrawerSection()
+    return
+  }
   if (target.closest('[data-close-drawer]')) {
     closeDrawer()
     return
@@ -534,12 +608,14 @@ drawerSheet.addEventListener('click', (e) => {
   }
   const openAttr = target.closest<HTMLElement>('[data-open-drawer]')?.dataset.openDrawer
   if (openAttr === 'about' || openAttr === 'experience' || openAttr === 'skills' || openAttr === 'projects-all') {
-    openDrawer({ kind: openAttr })
+    openDrawer({ kind: openAttr }, undefined, undefined, true)
     return
   }
   const jumpStop = target.closest<HTMLElement>('[data-jump-stop]')?.dataset.jumpStop
   if (jumpStop) {
     const stop = HIGHWAY_STOPS.find((s) => s.id === jumpStop)
+    drawerHistory.length = 0
+    currentDrawerView = null
     drawerSheet.classList.remove('is-open')
     drawerBackdrop.classList.remove('is-open')
     if (stop?.opensWorld === 'port') switchWorld('port')
@@ -548,6 +624,8 @@ drawerSheet.addEventListener('click', (e) => {
   }
   const deliverSlug = target.closest<HTMLElement>('[data-deliver-project]')?.dataset.deliverProject
   if (deliverSlug) {
+    drawerHistory.length = 0
+    currentDrawerView = null
     drawerSheet.classList.remove('is-open')
     drawerBackdrop.classList.remove('is-open')
     if (activeWorld !== 'port') switchWorld('port', deliverSlug)
