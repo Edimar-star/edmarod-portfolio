@@ -9,6 +9,7 @@ All 3D `.glb` models located in `public/models/` are sourced from **Kenney** ([k
 - **City Kit (Roads)** (`https://kenney.nl/assets/city-kit-roads`) — Highway overhead gantries (`sign-highway-wide.glb`), curved streetlights (`light-curved.glb`), and depot barriers.
 - **Nature Kit** (`https://kenney.nl/assets/nature-kit`) — Coastal palm trees, roadside trees, and rocks.
 - **Blocky Characters** (`https://kenney.nl/assets/blocky-characters`) — Animated 3D cargo courier (`character-a.glb` + `texture-a.png`) for the Projects Delivery Port world.
+- **Three.js Official Examples (`Stork.glb`)** (`https://github.com/mrdoob/three.js`, MIT License / Mirada RO.ME) — Morph-target animated soaring coastal birds (`public/models/nature/Stork.glb`).
 
 ## License
 
