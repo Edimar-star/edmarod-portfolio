@@ -72,17 +72,14 @@ function createDepotTotemTexture(index: string, shortLabel: string, subtitle: st
   return tex
 }
 
-/**
- * Builds a single continuous smooth highway branch ribbon with UPWARD normals (+Y)
- * and optional lateral offset so road asphalt, shoulders, and curved edge lines
- * follow the exact spline geometry cleanly!
- */
 function createContinuousRampRibbon(
   points: THREE.Vector3[],
   halfWidth: number,
   y: number,
   mat: THREE.Material,
   lateralOffset = 0,
+  tStart = 0,
+  tEnd = 1,
 ): THREE.Mesh {
   const curve = new THREE.CatmullRomCurve3(points)
   const samples = 32
@@ -91,10 +88,9 @@ function createContinuousRampRibbon(
   const indices: number[] = []
 
   for (let i = 0; i <= samples; i++) {
-    const t = i / samples
+    const t = THREE.MathUtils.lerp(tStart, tEnd, i / samples)
     const p = curve.getPoint(t)
     const tan = curve.getTangent(t).normalize()
-    // Right perpendicular vector in XZ plane when traveling toward -Z
     const nx = -tan.z
     const nz = tan.x
 
@@ -109,7 +105,54 @@ function createContinuousRampRibbon(
       const b = a + 1
       const c = a + 2
       const d = a + 3
-      // Counter-clockwise winding viewed from +Y so normals point cleanly UPWARD!
+      indices.push(a, b, c, b, d, c)
+    }
+  }
+
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3))
+  geo.setIndex(indices)
+  const mesh = new THREE.Mesh(geo, mat)
+  mesh.receiveShadow = true
+  return mesh
+}
+
+/**
+ * Builds a seamless paved asphalt triangular Gore Wedge filling the exact space between
+ * the main highway right edge (x = 7.45) and the curving ramp inner edge (rampLeftX) —
+ * eliminating any brown dirt showing underneath the white gore chevrons!
+ */
+function createGoreAsphaltWedge(
+  curve: THREE.CatmullRomCurve3,
+  tStart: number,
+  tEnd: number,
+  y: number,
+  mat: THREE.Material,
+): THREE.Mesh {
+  const samples = 20
+  const positions: number[] = []
+  const normals: number[] = []
+  const indices: number[] = []
+
+  for (let i = 0; i <= samples; i++) {
+    const t = THREE.MathUtils.lerp(tStart, tEnd, i / samples)
+    const p = curve.getPoint(t)
+    const tan = curve.getTangent(t).normalize()
+    const nx = -tan.z
+    const nz = tan.x
+    const rampInnerX = Math.max(7.48, p.x - nx * 3.0)
+    const rampInnerZ = p.z - nz * 3.0
+
+    positions.push(7.45, y, p.z)
+    positions.push(rampInnerX, y, rampInnerZ)
+    normals.push(0, 1, 0, 0, 1, 0)
+
+    if (i < samples) {
+      const a = i * 2
+      const b = a + 1
+      const c = a + 2
+      const d = a + 3
       indices.push(a, b, c, b, d, c)
     }
   }
@@ -125,7 +168,6 @@ function createContinuousRampRibbon(
 
 function createSeamlessOffRampSystem(accentHex: string): THREE.Group {
   const g = new THREE.Group()
-  // Exact same slate asphalt color as main highway texture + DoubleSide guarantee!
   const asphaltMat = new THREE.MeshStandardMaterial({
     color: '#2b2833',
     roughness: 0.83,
@@ -141,50 +183,54 @@ function createSeamlessOffRampSystem(accentHex: string): THREE.Group {
   const amberLineMat = new THREE.MeshBasicMaterial({ color: '#f59e0b', side: THREE.DoubleSide })
   const accentLineMat = new THREE.MeshBasicMaterial({ color: accentHex, side: THREE.DoubleSide })
 
-  // 1. Entry Off-Ramp: branches seamlessly from main right lane (x=5.0, z=+72) -> bay (x=16.0, z=+16)
+  // 1. Entry Off-Ramp: branches CLEANLY outward from x = 8.4 (outside right highway lane!) -> x = 16.0
   const entryPts = [
-    new THREE.Vector3(5.0, 0, 72),
-    new THREE.Vector3(6.2, 0, 58),
-    new THREE.Vector3(11.4, 0, 42),
+    new THREE.Vector3(8.4, 0, 74),
+    new THREE.Vector3(9.4, 0, 60),
+    new THREE.Vector3(12.6, 0, 42),
     new THREE.Vector3(DEPOT_BAY_X - 0.5, 0, 26),
     new THREE.Vector3(DEPOT_BAY_X, 0, 15),
   ]
-  g.add(createContinuousRampRibbon(entryPts, 3.85, 0.015, shoulderMat))
-  g.add(createContinuousRampRibbon(entryPts, 3.25, 0.022, asphaltMat))
-  // Continuous curved edge stripes following BOTH sides of the off-ramp!
-  g.add(createContinuousRampRibbon(entryPts, 0.13, 0.029, whiteLineMat, 3.02))
-  g.add(createContinuousRampRibbon(entryPts, 0.13, 0.029, amberLineMat, -3.02))
+  const entryCurve = new THREE.CatmullRomCurve3(entryPts)
+  g.add(createContinuousRampRibbon(entryPts, 3.8, 0.014, shoulderMat))
+  g.add(createContinuousRampRibbon(entryPts, 3.2, 0.02, asphaltMat))
+  // Outer white line runs full length; inner amber line starts ONLY after clearing main highway (t >= 0.34)!
+  g.add(createContinuousRampRibbon(entryPts, 0.13, 0.029, whiteLineMat, 3.0, 0.05, 1))
+  g.add(createContinuousRampRibbon(entryPts, 0.13, 0.029, amberLineMat, -3.0, 0.34, 1))
+  // Paved gore wedge between highway right edge (x=7.45) and curving off-ramp inner edge
+  g.add(createGoreAsphaltWedge(entryCurve, 0.18, 0.96, 0.017, shoulderMat))
 
-  // 2. Exit On-Ramp: leaves straight bay (x=16.0, z=-15) -> merges seamlessly back onto highway (x=5.0, z=-72)
+  // 2. Exit On-Ramp: leaves straight bay (x = 16.0) -> merges cleanly into x = 8.4 (outside main lane!)
   const exitPts = [
     new THREE.Vector3(DEPOT_BAY_X, 0, -15),
     new THREE.Vector3(DEPOT_BAY_X - 0.5, 0, -26),
-    new THREE.Vector3(11.4, 0, -42),
-    new THREE.Vector3(6.2, 0, -58),
-    new THREE.Vector3(5.0, 0, -72),
+    new THREE.Vector3(12.6, 0, -42),
+    new THREE.Vector3(9.4, 0, -60),
+    new THREE.Vector3(8.4, 0, -74),
   ]
-  g.add(createContinuousRampRibbon(exitPts, 3.85, 0.015, shoulderMat))
-  g.add(createContinuousRampRibbon(exitPts, 3.25, 0.022, asphaltMat))
-  g.add(createContinuousRampRibbon(exitPts, 0.13, 0.029, whiteLineMat, 3.02))
-  g.add(createContinuousRampRibbon(exitPts, 0.13, 0.029, amberLineMat, -3.02))
+  const exitCurve = new THREE.CatmullRomCurve3(exitPts)
+  g.add(createContinuousRampRibbon(exitPts, 3.8, 0.014, shoulderMat))
+  g.add(createContinuousRampRibbon(exitPts, 3.2, 0.02, asphaltMat))
+  g.add(createContinuousRampRibbon(exitPts, 0.13, 0.029, whiteLineMat, 3.0, 0, 0.95))
+  g.add(createContinuousRampRibbon(exitPts, 0.13, 0.029, amberLineMat, -3.0, 0, 0.66))
+  g.add(createGoreAsphaltWedge(exitCurve, 0.04, 0.82, 0.017, shoulderMat))
 
-  // 3. Straight bay asphalt corridor connecting entry & exit cleanly (z: -18..+18)
-  const bayShoulder = new THREE.Mesh(new THREE.PlaneGeometry(7.7, 36), shoulderMat)
+  // 3. Straight bay asphalt corridor connecting entry & exit cleanly
+  const bayShoulder = new THREE.Mesh(new THREE.PlaneGeometry(7.6, 34), shoulderMat)
   bayShoulder.rotation.x = -Math.PI / 2
-  bayShoulder.position.set(DEPOT_BAY_X, 0.015, 0)
+  bayShoulder.position.set(DEPOT_BAY_X, 0.014, 0)
   bayShoulder.receiveShadow = true
   g.add(bayShoulder)
 
-  const bayAsphalt = new THREE.Mesh(new THREE.PlaneGeometry(6.5, 36), asphaltMat)
+  const bayAsphalt = new THREE.Mesh(new THREE.PlaneGeometry(6.4, 34), asphaltMat)
   bayAsphalt.rotation.x = -Math.PI / 2
-  bayAsphalt.position.set(DEPOT_BAY_X, 0.022, 0)
+  bayAsphalt.position.set(DEPOT_BAY_X, 0.02, 0)
   bayAsphalt.receiveShadow = true
   g.add(bayAsphalt)
 
-  // Straight bay outer & inner lines matching the curved ramp edge lines
   for (const [xOff, mat] of [
-    [3.02, whiteLineMat],
-    [-3.02, amberLineMat],
+    [3.0, whiteLineMat],
+    [-3.0, amberLineMat],
   ] as const) {
     const line = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 34), mat)
     line.rotation.x = -Math.PI / 2
@@ -192,9 +238,7 @@ function createSeamlessOffRampSystem(accentHex: string): THREE.Group {
     g.add(line)
   }
 
-  // 4. Curved Centerline Guidance Dashes cleanly tangent to BOTH entry and exit curves!
-  const entryCurve = new THREE.CatmullRomCurve3(entryPts)
-  const exitCurve = new THREE.CatmullRomCurve3(exitPts)
+  // 4. Centerline Guidance Dashes aligned 100% PARALLEL to the ramp tangent (-atan2(tan.x, -tan.z))!
   for (const [curve, mat] of [
     [entryCurve, accentLineMat],
     [exitCurve, whiteLineMat],
@@ -203,30 +247,29 @@ function createSeamlessOffRampSystem(accentHex: string): THREE.Group {
       const t = i / 13
       const p = curve.getPoint(t)
       const tan = curve.getTangent(t).normalize()
-      const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 2.3), mat)
+      const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 2.5), mat)
       dash.rotation.x = -Math.PI / 2
-      // Align PlaneGeometry's local Y (mapped to -Z after -PI/2 X-rotation) with curve tangent
-      dash.rotation.z = Math.atan2(tan.x, -tan.z)
-      dash.position.set(p.x, 0.03, p.z)
+      dash.rotation.z = -Math.atan2(tan.x, -tan.z)
+      dash.position.set(p.x, 0.031, p.z)
       g.add(dash)
     }
   }
 
-  // 5. Authentic Painted Interstate Gore Island Chevrons fitted cleanly between highway edge (x=8.2) & ramp left edge!
+  // 5. Crisp White Interstate Gore Chevrons sitting cleanly on top of the paved Gore Asphalt Wedge!
   for (const [curve, sign] of [
     [entryCurve, 1],
     [exitCurve, -1],
   ] as const) {
     for (let i = 0; i < 6; i++) {
-      const t = sign === 1 ? 0.34 + i * 0.08 : 0.22 + i * 0.08
+      const t = sign === 1 ? 0.36 + i * 0.095 : 0.16 + i * 0.095
       const p = curve.getPoint(t)
-      const rampLeftX = p.x - 3.35
-      const span = rampLeftX - 8.15
-      if (span < 0.55) continue
-      const bar = new THREE.Mesh(new THREE.PlaneGeometry(span, 0.4), whiteLineMat)
+      const rampLeftX = p.x - 3.25
+      const span = rampLeftX - 7.85
+      if (span < 0.6) continue
+      const bar = new THREE.Mesh(new THREE.PlaneGeometry(span, 0.36), whiteLineMat)
       bar.rotation.x = -Math.PI / 2
-      bar.rotation.z = sign * 0.38
-      bar.position.set(8.15 + span / 2, 0.028, p.z)
+      bar.rotation.z = sign * 0.36
+      bar.position.set(7.85 + span / 2, 0.027, p.z)
       g.add(bar)
     }
   }
@@ -298,14 +341,15 @@ export class DepotBay {
     bayStrip.position.set(12.95, 0.035, -1.8)
     this.group.add(bayStrip)
 
-    // 3. Illuminated Vertical Depot Totem Pylon safely off to the right of the ramp
+    // 3. Illuminated Backlit Vertical Depot Totem Pylon safely off to the right of the ramp
     const totemTex = createDepotTotemTexture(stop.index, stop.shortLabel, stop.subtitle, stop.accentHex)
     const totemDark = new THREE.MeshStandardMaterial({ color: '#211b2c', roughness: 0.45, metalness: 0.35 })
     const totemFace = new THREE.MeshStandardMaterial({
       map: totemTex,
-      roughness: 0.32,
-      emissive: stop.accentHex,
-      emissiveIntensity: 0.14,
+      emissive: '#ffffff',
+      emissiveMap: totemTex,
+      emissiveIntensity: 0.48,
+      roughness: 0.3,
     })
     const totem = new THREE.Mesh(
       new THREE.BoxGeometry(3.4, 7.6, 0.7),
@@ -458,40 +502,45 @@ export class DepotBay {
       this.group.add(barrier)
     }
 
-    // 7. Overhead Highway Exit Gantry placed cleanly BEFORE the off-ramp gore (z = +76)!
-    // ZERO pillar inside the exit ramp crossing!
+    // 7. Overhead Backlit Highway Exit Gantry placed cleanly BEFORE the off-ramp junction (z = +84)!
     const gantryGroup = new THREE.Group()
-    gantryGroup.position.set(0, 0, 76)
+    gantryGroup.position.set(0, 0, 84)
 
     const portalMat = new THREE.MeshStandardMaterial({ color: '#393446', metalness: 0.55, roughness: 0.45 })
     for (const px of [-9.6, 9.6]) {
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 9.2, 10), portalMat)
-      post.position.set(px, 4.6, 0)
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 9.4, 10), portalMat)
+      post.position.set(px, 4.7, 0)
       post.castShadow = true
       gantryGroup.add(post)
     }
-    const crossTruss = new THREE.Mesh(new THREE.BoxGeometry(19.8, 0.45, 0.45), portalMat)
-    crossTruss.position.set(0, 8.8, 0)
+    const crossTruss = new THREE.Mesh(new THREE.BoxGeometry(19.8, 0.48, 0.48), portalMat)
+    crossTruss.position.set(0, 9.0, 0)
     crossTruss.castShadow = true
     gantryGroup.add(crossTruss)
 
     const kenneySign = assets.clone('sign-highway-wide', { targetHeight: 4.5 })
-    kenneySign.position.set(13.2, 0, -18)
+    kenneySign.position.set(14.0, 0, -24)
     gantryGroup.add(kenneySign)
 
     const signTex = createHighwaySignTexture(stop.index, stop.title, stop.subtitle, stop.accentHex)
     const signBoard = new THREE.Mesh(
-      new THREE.BoxGeometry(12.2, 3.6, 0.24),
+      new THREE.BoxGeometry(13.4, 4.0, 0.26),
       [
         portalMat,
         portalMat,
         portalMat,
         portalMat,
-        new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.35, emissive: '#10241e', emissiveIntensity: 0.25 }),
+        new THREE.MeshStandardMaterial({
+          map: signTex,
+          emissive: '#ffffff',
+          emissiveMap: signTex,
+          emissiveIntensity: 0.62,
+          roughness: 0.28,
+        }),
         portalMat,
       ],
     )
-    signBoard.position.set(0.6, 8.2, 0.32)
+    signBoard.position.set(0.4, 8.4, 0.34)
     signBoard.castShadow = true
     gantryGroup.add(signBoard)
 

@@ -195,6 +195,7 @@ export class HighwayGame {
   private dockFast = false
   private activeSpline: SplineTravel | null = null
   private paused = false
+  private userPaused = false
 
   // Camera state
   private readonly camPos = new THREE.Vector3(0, 8.2, 2)
@@ -712,6 +713,30 @@ export class HighwayGame {
     }
   }
 
+  toggleUserPause(): boolean {
+    if (this.mode === 'crashed' || this.mode === 'drawer') return false
+    this.userPaused = !this.userPaused
+    if (this.userPaused) {
+      this.audio.updateEngine(0, false, false)
+    } else {
+      this.lastTime = performance.now()
+    }
+    return this.userPaused
+  }
+
+  setUserPaused(paused: boolean): void {
+    this.userPaused = paused
+    if (paused) {
+      this.audio.updateEngine(0, false, false)
+    } else {
+      this.lastTime = performance.now()
+    }
+  }
+
+  isUserPaused(): boolean {
+    return this.userPaused
+  }
+
   applyTelemetry(telemetry: EcosystemTelemetry | null): void {
     if (!telemetry) return
     const allOk = Object.values(telemetry.services).every((s) => s.status === 'operational')
@@ -948,6 +973,12 @@ export class HighwayGame {
     if (this.disposed) return
     this.rafId = requestAnimationFrame(this.tick)
     if (this.paused) return
+    if (this.userPaused) {
+      this.lastTime = now
+      this.audio.updateEngine(0, false, false)
+      this.renderer.render(this.scene, this.camera)
+      return
+    }
 
     const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000))
     this.lastTime = now
@@ -1026,13 +1057,24 @@ export class HighwayGame {
       this.autopilot = false
     }
 
-    // Turbo fuel + cooldown management!
-    const canBoost = !this.autopilot && wantsBoost && this.turboCooldown <= 0 && this.turboFuel > 1
+    // Smart Auto-Pilot can now engage Nitro Turbo on open stretches AND blast the Air Horn to clear slower cars!
+    let autoPlan: { steer: number; targetSpeed: number; braking: boolean; wantsNitro: boolean; wantsHorn: boolean } | null = null
+    if (this.autopilot) {
+      autoPlan = this.computeAutopilotPlan()
+      if (autoPlan.wantsHorn && this.hornCooldown <= 0) {
+        this.honkHorn()
+      }
+    }
+
+    const boostRequested = this.autopilot ? Boolean(autoPlan?.wantsNitro) : wantsBoost
+    const canBoost = boostRequested && this.turboCooldown <= 0 && this.turboFuel > 1
     if (canBoost) {
       this.turboFuel = Math.max(0, this.turboFuel - 32 * dt)
       if (this.turboFuel <= 0) {
         this.turboCooldown = 1.9
-        this.callbacks.onEventToast('TURBO RECHARGING · GRAB CYAN CELLS ⚡', 'coral')
+        if (!this.autopilot) {
+          this.callbacks.onEventToast('TURBO RECHARGING · GRAB CYAN CELLS ⚡', 'coral')
+        }
       }
     } else if (this.turboCooldown <= 0 && this.turboFuel < 100) {
       this.turboFuel = Math.min(100, this.turboFuel + 10.5 * dt)
@@ -1042,11 +1084,10 @@ export class HighwayGame {
     let targetSpeed = 26
     let autoBraking = false
 
-    if (this.autopilot) {
-      const plan = this.computeAutopilotPlan()
-      steerInput = plan.steer
-      targetSpeed = plan.targetSpeed
-      autoBraking = plan.braking
+    if (this.autopilot && autoPlan) {
+      steerInput = autoPlan.steer
+      targetSpeed = canBoost ? 41 : autoPlan.targetSpeed
+      autoBraking = autoPlan.braking
     } else {
       if (canBoost) targetSpeed = 43
       else if (accelPressed) targetSpeed = 33
@@ -1205,7 +1246,13 @@ export class HighwayGame {
     }
   }
 
-  private computeAutopilotPlan(): { steer: number; targetSpeed: number; braking: boolean } {
+  private computeAutopilotPlan(): {
+    steer: number
+    targetSpeed: number
+    braking: boolean
+    wantsNitro: boolean
+    wantsHorn: boolean
+  } {
     const currentLane = this.truckX < -2.1 ? 0 : this.truckX > 2.1 ? 2 : 1
 
     const isLaneSideSafe = (lane: number): boolean => {
@@ -1254,15 +1301,26 @@ export class HighwayGame {
 
     let targetSpeed = 28
     let braking = false
-    if (chosenLane === currentLane && curClear.dist < 38) {
-      targetSpeed = Math.max(8, curClear.leadSpeed - 2.5)
-      braking = true
+    let wantsHorn = false
+    if (chosenLane === currentLane && curClear.dist < 44) {
+      targetSpeed = Math.max(9, curClear.leadSpeed - 2.2)
+      braking = curClear.dist < 36
+      // Blast air horn when approaching a slower car so it yields the lane!
+      if (curClear.dist < 42 && curClear.dist > 14) wantsHorn = true
     } else if (chosenLane !== currentLane && curClear.dist < 24) {
       targetSpeed = Math.max(10, curClear.leadSpeed - 1.5)
       braking = true
     }
 
-    return { steer, targetSpeed, braking }
+    // Engage Nitro Turbo cleanly on wide-open straight stretches!
+    const wantsNitro =
+      !braking &&
+      chosenLane === currentLane &&
+      Math.abs(diffX) < 0.6 &&
+      curClear.dist > 82 &&
+      this.turboFuel > 24
+
+    return { steer, targetSpeed, braking, wantsNitro, wantsHorn }
   }
 
   private updatePooledCorridor(): void {
@@ -1492,6 +1550,11 @@ export class HighwayGame {
     } else if (this.mode === 'docking-curve' && this.activeDepot) {
       desiredPos.set(this.truckX - 6.2, 8.2, this.truckZ + 17.5)
       desiredLook.set(DEPOT_BAY_X + 1.5, 2.8, this.activeDepot.stop.z)
+    } else if (this.mode === 'exiting-curve' && this.activeDepot) {
+      // Keep camera centered cleanly behind truck while clearing the crane portal so it NEVER clips the orange crane pillar!
+      const blendBack = this.truckZ < this.activeDepot.stop.z - 26 ? 0.78 : 1.0
+      desiredPos.set(this.truckX * blendBack, 7.2, this.truckZ + 15.8)
+      desiredLook.set(this.truckX * 0.85, 2.4, this.truckZ - 24)
     } else if (this.mode === 'crashed') {
       desiredPos.set(this.truckX + 7.5, 6.2, this.truckZ + 12.5)
       desiredLook.set(this.truckX, 1.8, this.truckZ - 1.5)

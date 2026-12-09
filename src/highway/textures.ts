@@ -138,48 +138,55 @@ export function createHighwaySignTexture(
 ): THREE.CanvasTexture {
   const canvas = document.createElement('canvas')
   canvas.width = 1024
-  canvas.height = 320
+  canvas.height = 340
   const ctx = canvas.getContext('2d')!
 
-  // Deep reflective emerald-slate interstate gantry sign
-  ctx.fillStyle = '#153a32'
-  ctx.fillRect(0, 0, 1024, 320)
+  // Rich high-contrast interstate emerald-navy backlit panel
+  const bg = ctx.createLinearGradient(0, 0, 0, 340)
+  bg.addColorStop(0, '#0f3d35')
+  bg.addColorStop(1, '#092422')
+  ctx.fillStyle = bg
+  ctx.fillRect(0, 0, 1024, 340)
 
-  // Crisp outer white reflective border
-  ctx.strokeStyle = '#fff5e4'
-  ctx.lineWidth = 10
-  ctx.strokeRect(14, 14, 996, 292)
-
-  // Exit badge top-right
+  // Glowing top accent header bar
   ctx.fillStyle = accentHex
-  ctx.fillRect(746, 30, 244, 72)
-  ctx.fillStyle = '#141118'
-  ctx.font = '800 34px "JetBrains Mono", monospace'
+  ctx.fillRect(14, 14, 996, 18)
+
+  // Crisp bright white reflective border
+  ctx.strokeStyle = '#ffffff'
+  ctx.lineWidth = 12
+  ctx.strokeRect(14, 14, 996, 312)
+
+  // High-visibility golden EXIT badge top-right
+  ctx.fillStyle = '#fde047'
+  ctx.fillRect(746, 44, 240, 74)
+  ctx.fillStyle = '#12101a'
+  ctx.font = '900 38px "JetBrains Mono", monospace'
   ctx.textAlign = 'center'
-  ctx.fillText(`EXIT ${index}`, 868, 78)
+  ctx.fillText(`EXIT ${index}`, 866, 94)
 
   // Top kicker
   ctx.textAlign = 'left'
-  ctx.fillStyle = '#ffd29d'
-  ctx.font = '700 28px "JetBrains Mono", monospace'
-  ctx.fillText('EDMAROD FREIGHT CORRIDOR · RIGHT BAY', 46, 76)
-
-  // Main title
-  ctx.fillStyle = '#ffffff'
-  ctx.font = '800 56px "Plus Jakarta Sans", system-ui, sans-serif'
-  ctx.fillText(title.toUpperCase(), 46, 166)
-
-  // Subtitle
-  ctx.fillStyle = '#d7efe7'
-  ctx.font = '600 28px "Plus Jakarta Sans", system-ui, sans-serif'
-  ctx.fillText(subtitle, 46, 224)
-
-  // Pull-in instruction bar
-  ctx.fillStyle = 'rgba(255, 245, 228, 0.14)'
-  ctx.fillRect(46, 246, 932, 42)
   ctx.fillStyle = '#fde68a'
-  ctx.font = '700 24px "JetBrains Mono", monospace'
-  ctx.fillText('PULL RIGHT INTO BAY  OR  PRESS [E] TO UNLOAD   ↗', 64, 275)
+  ctx.font = '800 28px "JetBrains Mono", monospace'
+  ctx.fillText('EDMAROD CORRIDOR · RIGHT OFF-RAMP', 44, 90)
+
+  // Giant bold high-legibility white title
+  ctx.fillStyle = '#ffffff'
+  ctx.font = '800 64px "Plus Jakarta Sans", system-ui, sans-serif'
+  ctx.fillText(title.toUpperCase(), 44, 182)
+
+  // Crisp light mint subtitle
+  ctx.fillStyle = '#e2f7f0'
+  ctx.font = '700 30px "Plus Jakarta Sans", system-ui, sans-serif'
+  ctx.fillText(subtitle, 44, 240)
+
+  // Bright bottom CTA strip
+  ctx.fillStyle = 'rgba(253, 224, 71, 0.2)'
+  ctx.fillRect(44, 260, 936, 46)
+  ctx.fillStyle = '#fef08a'
+  ctx.font = '800 26px "JetBrains Mono", monospace'
+  ctx.fillText('PULL RIGHT ONTO OFF-RAMP   OR   PRESS [E] TO EXIT   ↗', 62, 292)
 
   const tex = new THREE.CanvasTexture(canvas)
   tex.colorSpace = THREE.SRGBColorSpace
