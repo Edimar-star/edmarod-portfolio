@@ -1,4 +1,5 @@
 import './styles/main.css'
+import { ArchipelagoWorld, type ArchipelagoHudSnapshot } from './archipelago/ArchipelagoWorld'
 import { PROFILE } from './data/profile'
 import { PROJECTS, type Project } from './data/projects'
 import { AssetLibrary } from './highway/AssetLibrary'
@@ -6,24 +7,23 @@ import { AudioFX } from './highway/AudioFX'
 import { TIME_ORDER, TIME_PRESETS, type TimeOfDay } from './highway/environment'
 import { HighwayGame, type CrashSummary, type HighwayHudSnapshot } from './highway/HighwayGame'
 import { HIGHWAY_STOPS, type HighwayStop } from './highway/stops'
-import { ProjectsPortWorld, type PortHudSnapshot } from './port/ProjectsPortWorld'
 import { fetchEcosystemTelemetry, type EcosystemTelemetry } from './services/status'
 import { renderDrawer, type DrawerFooterOpts, type DrawerView } from './ui/renderers'
 
-type ActiveWorld = 'highway' | 'port'
+type ActiveWorld = 'highway' | 'archipelago'
 
 const app = document.getElementById('app')!
 
 app.innerHTML = `
   <div class="stage-wrap">
     <div id="highway-mount" class="canvas-mount"></div>
-    <div id="port-mount" class="canvas-mount is-hidden-world"></div>
+    <div id="archipelago-mount" class="canvas-mount is-hidden-world"></div>
 
     <div id="loader" class="loader-screen">
-      <div class="loader-kicker">EDMAROD FREIGHT CORRIDOR · BARRANQUILLA → CLOUD</div>
-      <h1 class="loader-title">Golden-Hour Highway &amp; Cargo Port</h1>
+      <div class="loader-kicker">EDMAROD FREIGHT CORRIDOR · BARRANQUILLA → CARIBBEAN SEA</div>
+      <h1 class="loader-title">Golden-Hour Highway &amp; Archipelago</h1>
       <p class="loader-sub">
-        Loading CC0 3D models, painted semi-truck, dynamic sky, Web Audio engine &amp; animated cargo courier.
+        Loading CC0 3D models: semi-truck, traffic, coastal birds, cargo ship, lighthouses &amp; islands (Kenney.nl).
       </p>
       <div class="loader-bar-track">
         <div id="loader-fill" class="loader-bar-fill"></div>
@@ -34,6 +34,21 @@ app.innerHTML = `
     <div id="world-fade" class="world-fade"></div>
     <div id="toast-stack" class="toast-stack"></div>
 
+    <!-- PAUSE MODAL -->
+    <div id="pause-modal" class="crash-overlay" aria-hidden="true">
+      <div class="crash-card" style="border-color: rgba(245, 158, 11, 0.72);">
+        <div class="crash-kicker" style="color:#fde68a;">EDMAROD FREIGHT · GAME PAUSED</div>
+        <h2 class="crash-title">Highway Paused</h2>
+        <p class="crash-sub">Take a breather — traffic, speed and score are safely paused right where you left them.</p>
+        <div class="crash-actions">
+          <button type="button" id="btn-resume-pause" class="dock-cta">▶ Resume Highway</button>
+          <button type="button" id="btn-pause-restart" class="hud-btn">↻ Restart Run</button>
+          <button type="button" id="btn-pause-arch" class="hud-btn">⛵ Sail Archipelago</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- CRASH / GAME OVER MODAL -->
     <div id="crash-modal" class="crash-overlay" aria-hidden="true">
       <div class="crash-card">
         <div class="crash-kicker">COLLISION DETECTED · FREIGHT RUN ENDED</div>
@@ -55,7 +70,7 @@ app.innerHTML = `
         </div>
         <div class="crash-actions">
           <button type="button" id="btn-retry-run" class="dock-cta">↻ Retry Highway Run [R]</button>
-          <button type="button" id="btn-crash-port" class="hud-btn">Enter Projects Port 📦</button>
+          <button type="button" id="btn-crash-arch" class="hud-btn">Sail Projects Archipelago ⛵</button>
         </div>
       </div>
     </div>
@@ -88,30 +103,37 @@ app.innerHTML = `
           ).join('')}
         </nav>
 
-        <!-- WORLD 2: Scalable Cargo Port Projects Bar -->
-        <nav class="hud-panel route-bar is-hidden-ui" id="port-route-bar" aria-label="Projects Cargo Port">
+        <!-- WORLD 2: Scalable Caribbean Archipelago Navigation Bar -->
+        <nav class="hud-panel route-bar is-hidden-ui" id="arch-route-bar" aria-label="Caribbean Archipelago Islands">
           <button type="button" class="route-pill is-port-back" id="btn-back-to-highway-world">← Drive Highway</button>
-          <select id="port-project-select" class="port-select" aria-label="Jump to project pier">
-            <option value="">Deliver to Project Pier (${PROJECTS.length})…</option>
-            ${PROJECTS.map((p) => `<option value="${p.slug}">${p.index} · ${p.name} (${p.phase})</option>`).join('')}
+          <select id="arch-category-filter" class="port-select" aria-label="Filter islands by category">
+            <option value="all">All Islands (${PROJECTS.length})</option>
+            <option value="data-ai">Data &amp; AI</option>
+            <option value="vps">VPS Realtime</option>
+            <option value="edge">Cloudflare Edge</option>
           </select>
-          <button type="button" class="route-pill" id="btn-port-directory">All Projects Grid</button>
+          <select id="arch-island-select" class="port-select" aria-label="Auto-sail to project island">
+            <option value="">Sail to Island…</option>
+            ${PROJECTS.map((p) => `<option value="${p.slug}">${p.index} · ${p.name}</option>`).join('')}
+          </select>
+          <button type="button" class="route-pill" id="btn-arch-directory">Islands Grid</button>
         </nav>
 
-        <!-- Right Controls: Score + Horn + Lights + Sky + Auto-Pilot + Music/Track + SFX -->
+        <!-- Right Controls -->
         <div class="hud-panel hud-right-tools" id="shared-tools">
           <div class="score-block" id="highway-score-block">
             <span class="score-label">SCORE</span>
             <span class="score-val"><span id="hud-score">0</span><span id="hud-combo" class="combo-tag" style="display:none;">×2</span></span>
           </div>
-          <div class="score-block is-hidden-ui" id="port-score-block">
-            <span class="score-label">DELIVERED</span>
-            <span class="score-val" id="port-delivered-val">0/${PROJECTS.length}</span>
+          <div class="score-block is-hidden-ui" id="arch-score-block">
+            <span class="score-label">ISLANDS</span>
+            <span class="score-val" id="arch-visited-val">0/${PROJECTS.length}</span>
           </div>
-          <button type="button" class="hud-btn" id="btn-horn" title="Blast Air Horn (H) — cars ahead yield lane!">📯</button>
+          <button type="button" class="hud-btn" id="btn-pause" title="Pause Highway (Esc)">⏸</button>
+          <button type="button" class="hud-btn" id="btn-horn" title="Blast Air Horn / Ship Foghorn (H)">📯</button>
           <button type="button" class="hud-btn is-active" id="btn-lights" title="Toggle Truck Headlights (L)">💡</button>
           <button type="button" class="hud-btn" id="btn-time" title="Cycle Sunset / Night / Sunrise / Day (T)">🌇</button>
-          <button type="button" class="hud-btn" id="btn-autopilot" title="Toggle Auto-Pilot (P)">AUTO</button>
+          <button type="button" class="hud-btn" id="btn-autopilot" title="Toggle Auto-Pilot (P) — uses Nitro &amp; Horn!">AUTO</button>
           <button type="button" class="hud-btn is-active" id="btn-music" title="Toggle Driving Music">🎵 ON</button>
           <button type="button" class="hud-btn" id="btn-next-track" title="Switch Music Track">⏭</button>
           <button type="button" class="hud-btn" id="btn-mute" title="Toggle Engine &amp; SFX">🔊</button>
@@ -165,35 +187,40 @@ app.innerHTML = `
         </div>
       </div>
 
-      <!-- WORLD 2 Bottom HUD -->
-      <div class="hud-bottom is-hidden-ui" id="port-bottom">
+      <!-- WORLD 2 Bottom HUD (Caribbean Archipelago) -->
+      <div class="hud-bottom is-hidden-ui" id="arch-bottom">
         <div class="hud-panel dash-card">
+          <div class="speed-gauge">
+            <span id="arch-speed" class="speed-num">0</span>
+            <span class="speed-unit">KTS</span>
+          </div>
           <div class="next-stop-box">
-            <span id="port-carry-kicker" class="next-stop-kicker">📦 CARRYING PROJECT PACKAGE</span>
-            <span id="port-carry-name" class="next-stop-name">Walk onto any glowing Pier Pad to deliver &amp; inspect</span>
+            <span id="arch-next-kicker" class="next-stop-kicker">🧭 NEXT ISLAND · 56M</span>
+            <span id="arch-next-name" class="next-stop-name">01 · WeGotYou</span>
           </div>
         </div>
 
-        <div id="port-prompt" class="dock-prompt">
+        <div id="arch-prompt" class="dock-prompt">
           <div class="dock-prompt-copy">
-            <strong id="port-prompt-title">PIER 01 · WEGOTYOU</strong>
-            <span>Press [E] or click to deliver package &amp; inspect system</span>
+            <strong id="arch-prompt-title">ISLAND 01 · WEGOTYOU</strong>
+            <span>Sail into mooring ring or press [E] to dock &amp; inspect project</span>
           </div>
-          <button type="button" id="btn-port-deliver" class="dock-cta">Deliver Package [E]</button>
+          <button type="button" id="btn-arch-dock" class="dock-cta">Dock at Island [E]</button>
         </div>
 
         <div class="hud-panel key-hints">
-          <span><span class="key-cap">W</span><span class="key-cap">A</span><span class="key-cap">S</span><span class="key-cap">D</span> Walk</span>
-          <span><span class="key-cap">SHIFT</span> Sprint</span>
-          <span><span class="key-cap">T</span> Sky</span>
-          <span><span class="key-cap">E</span> Deliver</span>
+          <span><span class="key-cap">W</span>/<span class="key-cap">S</span> Throttle</span>
+          <span><span class="key-cap">A</span>/<span class="key-cap">D</span> Rudder</span>
+          <span><span class="key-cap">SPACE</span> Wave Boost</span>
+          <span><span class="key-cap">H</span> Foghorn</span>
+          <span><span class="key-cap">E</span> Dock</span>
         </div>
 
         <div class="touch-controls">
-          <button type="button" class="touch-btn" id="ptouch-left" aria-label="Left">◀</button>
-          <button type="button" class="touch-btn" id="ptouch-up" aria-label="Forward">▲</button>
-          <button type="button" class="touch-btn" id="ptouch-down" aria-label="Back">▼</button>
-          <button type="button" class="touch-btn" id="ptouch-right" aria-label="Right">▶</button>
+          <button type="button" class="touch-btn" id="atouch-left" aria-label="Left">◀</button>
+          <button type="button" class="touch-btn" id="atouch-fwd" aria-label="Forward">▲</button>
+          <button type="button" class="touch-btn" id="atouch-right" aria-label="Right">▶</button>
+          <button type="button" class="touch-btn is-boost" id="atouch-boost">FULL</button>
         </div>
       </div>
     </div>
@@ -205,12 +232,13 @@ app.innerHTML = `
 
 // DOM references
 const highwayMount = document.getElementById('highway-mount')!
-const portMount = document.getElementById('port-mount')!
+const archMount = document.getElementById('archipelago-mount')!
 const loader = document.getElementById('loader')!
 const loaderFill = document.getElementById('loader-fill')!
 const loaderPct = document.getElementById('loader-pct')!
 const worldFade = document.getElementById('world-fade')!
 const toastStack = document.getElementById('toast-stack')!
+const pauseModal = document.getElementById('pause-modal')!
 const crashModal = document.getElementById('crash-modal')!
 const crashScore = document.getElementById('crash-score')!
 const crashCombo = document.getElementById('crash-combo')!
@@ -220,7 +248,7 @@ const statusText = document.getElementById('status-text')!
 
 const highwayRouteBar = document.getElementById('highway-route-bar')!
 const highwayScoreBlock = document.getElementById('highway-score-block')!
-const portScoreBlock = document.getElementById('port-score-block')!
+const archScoreBlock = document.getElementById('arch-score-block')!
 const highwayBottom = document.getElementById('highway-bottom')!
 const hudScore = document.getElementById('hud-score')!
 const hudCombo = document.getElementById('hud-combo')!
@@ -231,6 +259,7 @@ const hudNextKicker = document.getElementById('hud-next-kicker')!
 const hudNextName = document.getElementById('hud-next-name')!
 const dockPrompt = document.getElementById('dock-prompt')!
 const dockTitle = document.getElementById('dock-title')!
+const btnPause = document.getElementById('btn-pause')!
 const btnHorn = document.getElementById('btn-horn')!
 const btnLights = document.getElementById('btn-lights')!
 const btnTime = document.getElementById('btn-time')!
@@ -239,14 +268,16 @@ const btnMusic = document.getElementById('btn-music')!
 const btnNextTrack = document.getElementById('btn-next-track')!
 const btnMute = document.getElementById('btn-mute')!
 
-const portRouteBar = document.getElementById('port-route-bar')!
-const portBottom = document.getElementById('port-bottom')!
-const portSelect = document.getElementById('port-project-select') as HTMLSelectElement
-const portDeliveredVal = document.getElementById('port-delivered-val')!
-const portCarryKicker = document.getElementById('port-carry-kicker')!
-const portCarryName = document.getElementById('port-carry-name')!
-const portPrompt = document.getElementById('port-prompt')!
-const portPromptTitle = document.getElementById('port-prompt-title')!
+const archRouteBar = document.getElementById('arch-route-bar')!
+const archBottom = document.getElementById('arch-bottom')!
+const archCategoryFilter = document.getElementById('arch-category-filter') as HTMLSelectElement
+const archIslandSelect = document.getElementById('arch-island-select') as HTMLSelectElement
+const archVisitedVal = document.getElementById('arch-visited-val')!
+const archSpeed = document.getElementById('arch-speed')!
+const archNextKicker = document.getElementById('arch-next-kicker')!
+const archNextName = document.getElementById('arch-next-name')!
+const archPrompt = document.getElementById('arch-prompt')!
+const archPromptTitle = document.getElementById('arch-prompt-title')!
 
 const drawerBackdrop = document.getElementById('drawer-backdrop')!
 const drawerSheet = document.getElementById('drawer-sheet')!
@@ -256,10 +287,9 @@ let telemetry: EcosystemTelemetry | null = null
 let activeWorld: ActiveWorld = 'highway'
 let timeIndex = 0
 let highwayGame!: HighwayGame
-let portWorld!: ProjectsPortWorld
+let archipelago!: ArchipelagoWorld
 let isCrashed = false
 
-// Drawer navigation history stack so internal section buttons always have a working Back button!
 let currentDrawerView: DrawerView | null = null
 let currentDrawerStop: HighwayStop | undefined
 let currentDrawerProject: Project | undefined
@@ -291,9 +321,22 @@ function cycleTimeOfDay(): void {
   const tod: TimeOfDay = TIME_ORDER[timeIndex]
   const preset = TIME_PRESETS[tod]
   highwayGame?.setTimeOfDay(tod)
-  portWorld?.setTimeOfDay(tod)
+  archipelago?.setTimeOfDay(tod)
   btnTime.textContent = preset.icon
   showToast(`${preset.icon} SKY MODE: ${preset.label.toUpperCase()}`, 'gold')
+}
+
+function setPauseModalOpen(open: boolean): void {
+  pauseModal.classList.toggle('is-open', open)
+  pauseModal.setAttribute('aria-hidden', open ? 'false' : 'true')
+  btnPause.classList.toggle('is-active', open)
+  btnPause.textContent = open ? '▶' : '⏸'
+}
+
+function toggleHighwayPause(): void {
+  if (activeWorld !== 'highway' || isCrashed || drawerSheet.classList.contains('is-open')) return
+  const paused = highwayGame.toggleUserPause()
+  setPauseModalOpen(paused)
 }
 
 function hideCrashModal(): void {
@@ -304,6 +347,7 @@ function hideCrashModal(): void {
 
 function showCrashModal(summary: CrashSummary): void {
   isCrashed = true
+  setPauseModalOpen(false)
   crashScore.textContent = summary.score.toLocaleString('en-US')
   crashCombo.textContent = `×${summary.bestCombo}`
   crashDepots.textContent = `${summary.deliveredCount}/${HIGHWAY_STOPS.length}`
@@ -311,9 +355,18 @@ function showCrashModal(summary: CrashSummary): void {
   crashModal.setAttribute('aria-hidden', 'false')
 }
 
-function switchWorld(target: ActiveWorld, deliverSlugAfter?: string): void {
-  if (activeWorld === target && !deliverSlugAfter) return
+function populateIslandSelect(cat: string): void {
+  const list = cat === 'all' ? PROJECTS : PROJECTS.filter((p) => p.category === cat)
+  archIslandSelect.innerHTML =
+    `<option value="">Sail to Island (${list.length})…</option>` +
+    list.map((p) => `<option value="${p.slug}">${p.index} · ${p.name}</option>`).join('')
+}
+
+function switchWorld(target: ActiveWorld, sailSlugAfter?: string): void {
+  if (activeWorld === target && !sailSlugAfter) return
   hideCrashModal()
+  setPauseModalOpen(false)
+  highwayGame?.setUserPaused(false)
   drawerHistory.length = 0
   currentDrawerView = null
   drawerSheet.classList.remove('is-open')
@@ -322,33 +375,33 @@ function switchWorld(target: ActiveWorld, deliverSlugAfter?: string): void {
   worldFade.classList.add('is-active')
   window.setTimeout(() => {
     activeWorld = target
-    const isPort = target === 'port'
+    const isArch = target === 'archipelago'
 
-    highwayMount.classList.toggle('is-hidden-world', isPort)
-    portMount.classList.toggle('is-hidden-world', !isPort)
+    highwayMount.classList.toggle('is-hidden-world', isArch)
+    archMount.classList.toggle('is-hidden-world', !isArch)
 
-    highwayRouteBar.classList.toggle('is-hidden-ui', isPort)
-    highwayScoreBlock.classList.toggle('is-hidden-ui', isPort)
-    highwayBottom.classList.toggle('is-hidden-ui', isPort)
-    btnHorn.classList.toggle('is-hidden-ui', isPort)
-    btnLights.classList.toggle('is-hidden-ui', isPort)
-    btnAutopilot.classList.toggle('is-hidden-ui', isPort)
+    highwayRouteBar.classList.toggle('is-hidden-ui', isArch)
+    highwayScoreBlock.classList.toggle('is-hidden-ui', isArch)
+    highwayBottom.classList.toggle('is-hidden-ui', isArch)
+    btnPause.classList.toggle('is-hidden-ui', isArch)
+    btnLights.classList.toggle('is-hidden-ui', isArch)
+    btnAutopilot.classList.toggle('is-hidden-ui', isArch)
 
-    portRouteBar.classList.toggle('is-hidden-ui', !isPort)
-    portScoreBlock.classList.toggle('is-hidden-ui', !isPort)
-    portBottom.classList.toggle('is-hidden-ui', !isPort)
+    archRouteBar.classList.toggle('is-hidden-ui', !isArch)
+    archScoreBlock.classList.toggle('is-hidden-ui', !isArch)
+    archBottom.classList.toggle('is-hidden-ui', !isArch)
 
-    highwayGame.setPaused(isPort)
-    portWorld.setPaused(!isPort)
-    portWorld.setDrawerOpen(false)
+    highwayGame.setPaused(isArch)
+    archipelago.setPaused(!isArch)
+    archipelago.setDrawerOpen(false)
 
-    if (!isPort) {
+    if (!isArch) {
       highwayGame.resumeHighway()
       showToast('BACK ON HIGHWAY · DRIVE SAFE!', 'gold')
-    } else if (deliverSlugAfter) {
-      portWorld.walkToAndDeliverProject(deliverSlugAfter)
+    } else if (sailSlugAfter) {
+      archipelago.sailToProjectIsland(sailSlugAfter)
     } else {
-      showToast('WELCOME TO EDMAROD CARGO PORT · DELIVER PACKAGES TO EVERY PROJECT!', 'emerald')
+      showToast('⛵ WELCOME TO EDMAROD ARCHIPELAGO · SAIL TO ANY PROJECT ISLAND!', 'emerald')
     }
 
     worldFade.classList.remove('is-active')
@@ -359,15 +412,15 @@ function renderCurrentDrawer(): void {
   if (!currentDrawerView) return
   let footer: DrawerFooterOpts
 
-  if (activeWorld === 'port') {
-    portWorld.setDrawerOpen(true)
+  if (activeWorld === 'archipelago') {
+    archipelago.setDrawerOpen(true)
     const idx = currentDrawerProject ? PROJECTS.findIndex((p) => p.slug === currentDrawerProject!.slug) : -1
     const nextProj = idx >= 0 ? PROJECTS[(idx + 1) % PROJECTS.length] : PROJECTS[0]
     footer = {
-      backLabel: '← Back to Cargo Port',
+      backLabel: '← Back to Sea',
       canGoBackSection: drawerHistory.length > 0,
       nextProjectSlug: nextProj.slug,
-      nextActionLabel: `Deliver Next: ${nextProj.shortName} 📦`,
+      nextActionLabel: `Sail Next: ${nextProj.shortName} ⛵`,
     }
   } else {
     const idx = currentDrawerStop ? HIGHWAY_STOPS.findIndex((s) => s.id === currentDrawerStop!.id) : -1
@@ -376,7 +429,7 @@ function renderCurrentDrawer(): void {
       backLabel: '← Reload & Highway',
       canGoBackSection: drawerHistory.length > 0,
       nextStopId: nextStop.id,
-      nextActionLabel: nextStop.opensWorld ? 'Projects Port 📦 →' : `Next: ${nextStop.shortLabel} →`,
+      nextActionLabel: nextStop.opensWorld ? 'Sail Archipelago ⛵ →' : `Next: ${nextStop.shortLabel} →`,
     }
   }
 
@@ -388,6 +441,8 @@ function renderCurrentDrawer(): void {
 
 function openDrawer(view: DrawerView, stop?: HighwayStop, project?: Project, pushHistory = false): void {
   hideCrashModal()
+  setPauseModalOpen(false)
+  highwayGame?.setUserPaused(false)
   if (pushHistory && currentDrawerView) {
     drawerHistory.push(currentDrawerView)
   } else if (!pushHistory) {
@@ -418,8 +473,8 @@ function closeDrawer(): void {
   drawerSheet.setAttribute('aria-hidden', 'true')
   drawerBackdrop.classList.remove('is-open')
 
-  if (activeWorld === 'port') {
-    portWorld.setDrawerOpen(false)
+  if (activeWorld === 'archipelago') {
+    archipelago.setDrawerOpen(false)
   } else {
     highwayGame.resumeHighway()
   }
@@ -437,7 +492,7 @@ async function bootstrapApp(): Promise<void> {
     onEventToast: (text, tone) => showToast(text, tone),
     onStopUnloaded: (stop) => {
       if (stop.opensWorld === 'port') {
-        switchWorld('port')
+        switchWorld('archipelago')
       } else if (stop.drawerView) {
         openDrawer(stop.drawerView, stop)
       }
@@ -486,38 +541,36 @@ async function bootstrapApp(): Promise<void> {
     },
   })
 
-  portWorld = new ProjectsPortWorld(portMount, assets, sharedAudio, {
+  archipelago = new ArchipelagoWorld(archMount, assets, sharedAudio, {
     onEventToast: (text, tone) => showToast(text, tone),
-    onProjectDelivered: (project) => {
+    onIslandDocked: (project) => {
       openDrawer({ kind: 'project', slug: project.slug }, undefined, project)
     },
-    onHudUpdate: (hud: PortHudSnapshot) => {
-      portDeliveredVal.textContent = `${hud.deliveredCount}/${hud.totalProjects}`
-      if (hud.carryingPackage) {
-        portCarryKicker.textContent = '📦 CARRYING PROJECT PACKAGE'
-        portCarryName.textContent = 'Walk onto any glowing Pier Pad (or select a pier above) to deliver'
-      } else {
-        portCarryKicker.textContent = '🚛 RETURN TO DISPATCH TRUCK'
-        portCarryName.textContent = 'Walk to your parked semi-truck to pick up another cargo crate'
-      }
+    onHudUpdate: (hud: ArchipelagoHudSnapshot) => {
+      archVisitedVal.textContent = `${hud.visitedCount}/${hud.totalProjects}`
+      archSpeed.textContent = String(hud.speedKnots)
+      archNextKicker.textContent = hud.autoSailing
+        ? `🧭 AUTO-SAILING · ${hud.nextDistance}M`
+        : `🧭 NEXT ISLAND · ${hud.nextDistance}M`
+      archNextName.textContent = `${hud.nextUnvisited.index} · ${hud.nextUnvisited.name}`
 
       if (hud.nearestProject) {
-        portPrompt.classList.add('is-visible')
-        portPromptTitle.textContent = `PIER ${hud.nearestProject.index} · ${hud.nearestProject.name.toUpperCase()}`
+        archPrompt.classList.add('is-visible')
+        archPromptTitle.textContent = `ISLAND ${hud.nearestProject.index} · ${hud.nearestProject.name.toUpperCase()}`
       } else {
-        portPrompt.classList.remove('is-visible')
+        archPrompt.classList.remove('is-visible')
       }
     },
   })
 
   loader.classList.add('is-hidden')
-  showToast('READY! [H] HORN · [L] LIGHTS · [T] SKY · [⏭] CHANGE MUSIC', 'gold')
+  showToast('READY! [H] HORN · [L] LIGHTS · [T] SKY · [⏸] PAUSE', 'gold')
 
   void fetchEcosystemTelemetry().then((data) => {
     if (!data) return
     telemetry = data
     highwayGame.applyTelemetry(data)
-    portWorld.applyTelemetry(data)
+    archipelago.applyTelemetry(data)
     const count = Object.keys(data.services).length
     const ok = Object.values(data.services).filter((s) => s.status === 'operational').length
     statusText.textContent = `${ok}/${count} systems operational`
@@ -531,12 +584,14 @@ highwayRouteBar.addEventListener('click', (e) => {
   const stop = HIGHWAY_STOPS.find((s) => s.id === btn.dataset.stopId)
   if (!stop) return
   hideCrashModal()
+  setPauseModalOpen(false)
+  highwayGame.setUserPaused(false)
   if (drawerSheet.classList.contains('is-open')) {
     drawerSheet.classList.remove('is-open')
     drawerBackdrop.classList.remove('is-open')
   }
   if (stop.opensWorld === 'port') {
-    switchWorld('port')
+    switchWorld('archipelago')
     return
   }
   highwayGame.fastForwardToStop(stop.id)
@@ -544,27 +599,50 @@ highwayRouteBar.addEventListener('click', (e) => {
 
 document.getElementById('btn-back-to-highway-world')!.addEventListener('click', () => switchWorld('highway'))
 
-portSelect.addEventListener('change', () => {
-  if (!portSelect.value) return
-  portWorld.walkToAndDeliverProject(portSelect.value)
-  portSelect.value = ''
-  portSelect.blur()
+archCategoryFilter.addEventListener('change', () => {
+  populateIslandSelect(archCategoryFilter.value)
+  archCategoryFilter.blur()
 })
 
-document.getElementById('btn-port-directory')!.addEventListener('click', () => openDrawer({ kind: 'projects-all' }))
-document.getElementById('btn-port-deliver')!.addEventListener('click', () => portWorld.interactNearest())
+archIslandSelect.addEventListener('change', () => {
+  if (!archIslandSelect.value) return
+  archipelago.sailToProjectIsland(archIslandSelect.value)
+  archIslandSelect.value = ''
+  archIslandSelect.blur()
+})
+
+document.getElementById('btn-arch-directory')!.addEventListener('click', () => openDrawer({ kind: 'projects-all' }))
+document.getElementById('btn-arch-dock')!.addEventListener('click', () => archipelago.dockNearestIsland())
 document.getElementById('btn-cv')!.addEventListener('click', () => openDrawer({ kind: 'about' }, HIGHWAY_STOPS[0]))
 document.getElementById('btn-manifest')!.addEventListener('click', () => {
-  if (activeWorld === 'highway') switchWorld('port')
+  if (activeWorld === 'highway') switchWorld('archipelago')
   else openDrawer({ kind: 'projects-all' })
 })
+
+// Pause modal buttons
+btnPause.addEventListener('click', toggleHighwayPause)
+document.getElementById('btn-resume-pause')!.addEventListener('click', () => {
+  highwayGame.setUserPaused(false)
+  setPauseModalOpen(false)
+})
+document.getElementById('btn-pause-restart')!.addEventListener('click', () => {
+  highwayGame.setUserPaused(false)
+  setPauseModalOpen(false)
+  highwayGame.retryRun()
+})
+document.getElementById('btn-pause-arch')!.addEventListener('click', () => switchWorld('archipelago'))
+
+// Crash modal buttons
 document.getElementById('btn-retry-run')!.addEventListener('click', () => {
   hideCrashModal()
   highwayGame.retryRun()
 })
-document.getElementById('btn-crash-port')!.addEventListener('click', () => switchWorld('port'))
+document.getElementById('btn-crash-arch')!.addEventListener('click', () => switchWorld('archipelago'))
 
-btnHorn.addEventListener('click', () => highwayGame.honkHorn())
+btnHorn.addEventListener('click', () => {
+  if (activeWorld === 'highway') highwayGame.honkHorn()
+  else archipelago.honkFoghorn()
+})
 btnLights.addEventListener('click', () => highwayGame.toggleHeadlights())
 btnTime.addEventListener('click', () => cycleTimeOfDay())
 btnAutopilot.addEventListener('click', () => highwayGame.toggleAutopilot())
@@ -589,7 +667,6 @@ btnMute.addEventListener('click', () => {
 })
 
 document.getElementById('btn-dock-now')!.addEventListener('click', () => highwayGame.dockNearestStop())
-
 drawerBackdrop.addEventListener('click', closeDrawer)
 
 drawerSheet.addEventListener('click', (e) => {
@@ -603,7 +680,7 @@ drawerSheet.addEventListener('click', (e) => {
     return
   }
   if (target.closest('[data-enter-port]')) {
-    switchWorld('port')
+    switchWorld('archipelago')
     return
   }
   const openAttr = target.closest<HTMLElement>('[data-open-drawer]')?.dataset.openDrawer
@@ -618,7 +695,7 @@ drawerSheet.addEventListener('click', (e) => {
     currentDrawerView = null
     drawerSheet.classList.remove('is-open')
     drawerBackdrop.classList.remove('is-open')
-    if (stop?.opensWorld === 'port') switchWorld('port')
+    if (stop?.opensWorld === 'port') switchWorld('archipelago')
     else if (stop) highwayGame.fastForwardToStop(stop.id)
     return
   }
@@ -628,15 +705,19 @@ drawerSheet.addEventListener('click', (e) => {
     currentDrawerView = null
     drawerSheet.classList.remove('is-open')
     drawerBackdrop.classList.remove('is-open')
-    if (activeWorld !== 'port') switchWorld('port', deliverSlug)
-    else portWorld.walkToAndDeliverProject(deliverSlug)
+    if (activeWorld !== 'archipelago') switchWorld('archipelago', deliverSlug)
+    else archipelago.sailToProjectIsland(deliverSlug)
   }
 })
 
 window.addEventListener('keydown', (e) => {
   sharedAudio.unlock()
-  if (e.code === 'Escape' && drawerSheet.classList.contains('is-open')) {
-    closeDrawer()
+  if (e.code === 'Escape') {
+    if (drawerSheet.classList.contains('is-open')) {
+      closeDrawer()
+    } else if (activeWorld === 'highway' && !isCrashed) {
+      toggleHighwayPause()
+    }
   } else if (e.code === 'KeyT' && !drawerSheet.classList.contains('is-open')) {
     cycleTimeOfDay()
   } else if (isCrashed && activeWorld === 'highway' && (e.code === 'KeyR' || e.code === 'Space' || e.code === 'Enter')) {
@@ -671,13 +752,14 @@ document.getElementById('touch-horn')!.addEventListener('pointerdown', (e) => {
   highwayGame?.honkHorn()
 })
 
-// Mobile touch controls (World 2)
-let pmx = 0
-let pmz = 0
-const syncPortTouch = () => portWorld?.setTouchMove(pmx, pmz)
-bindHold('ptouch-left', () => { pmx = -1; syncPortTouch() }, () => { pmx = 0; syncPortTouch() })
-bindHold('ptouch-right', () => { pmx = 1; syncPortTouch() }, () => { pmx = 0; syncPortTouch() })
-bindHold('ptouch-up', () => { pmz = -1; syncPortTouch() }, () => { pmz = 0; syncPortTouch() })
-bindHold('ptouch-down', () => { pmz = 1; syncPortTouch() }, () => { pmz = 0; syncPortTouch() })
+// Mobile touch controls (World 2 Archipelago)
+let aSteer = 0
+let aThrottle = 0
+let aBoost = false
+const syncArchTouch = () => archipelago?.setTouchInput(aSteer, aThrottle, aBoost)
+bindHold('atouch-left', () => { aSteer = -1; syncArchTouch() }, () => { aSteer = 0; syncArchTouch() })
+bindHold('atouch-right', () => { aSteer = 1; syncArchTouch() }, () => { aSteer = 0; syncArchTouch() })
+bindHold('atouch-fwd', () => { aThrottle = 1; syncArchTouch() }, () => { aThrottle = 0; syncArchTouch() })
+bindHold('atouch-boost', () => { aThrottle = 1; aBoost = true; syncArchTouch() }, () => { aThrottle = 0; aBoost = false; syncArchTouch() })
 
 void bootstrapApp()

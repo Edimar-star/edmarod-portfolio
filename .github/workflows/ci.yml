@@ -26,6 +26,7 @@ jobs:
           test -f dist/models/industrial/shipping-container-a.glb
           test -f dist/models/industrial/Textures/colormap.png
           test -f dist/models/roads/Textures/colormap.png
-          test -f dist/models/characters/character-a.glb
-          test -f dist/models/characters/Textures/texture-a.png
+          test -f dist/models/watercraft/ship-cargo-a.glb
+          test -f dist/models/watercraft/Textures/colormap.png
+          test -f dist/models/harbor/structure-platform-dock.glb
           test -f dist/models/nature/Stork.glb

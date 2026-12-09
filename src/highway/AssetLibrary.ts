@@ -44,6 +44,21 @@ export const MODEL_PATHS = {
   tree_oak: '/models/nature/tree_oak.glb',
   rock_largeA: '/models/nature/rock_largeA.glb',
   rock_largeB: '/models/nature/rock_largeB.glb',
+
+  // Watercraft Kit (resolves /models/watercraft/Textures/colormap.png)
+  'ship-cargo-a': '/models/watercraft/ship-cargo-a.glb',
+  'boat-tug-a': '/models/watercraft/boat-tug-a.glb',
+  'boat-sail-a': '/models/watercraft/boat-sail-a.glb',
+  'boat-speed-a': '/models/watercraft/boat-speed-a.glb',
+  buoy: '/models/watercraft/buoy.glb',
+  'buoy-flag': '/models/watercraft/buoy-flag.glb',
+  'cargo-pile-a': '/models/watercraft/cargo-pile-a.glb',
+  'cargo-pile-b': '/models/watercraft/cargo-pile-b.glb',
+  gate: '/models/watercraft/gate.glb',
+
+  // Harbor structures from Pirate Kit (resolves /models/harbor/Textures/colormap.png)
+  'structure-platform-dock': '/models/harbor/structure-platform-dock.glb',
+  'tower-complete-large': '/models/harbor/tower-complete-large.glb',
 } as const
 
 export type ModelKey = keyof typeof MODEL_PATHS
@@ -59,11 +74,6 @@ export const TRAFFIC_CAR_KEYS: ModelKey[] = [
   'police',
   'delivery',
 ]
-
-export interface LoadedCharacter {
-  scene: THREE.Group
-  animations: THREE.AnimationClip[]
-}
 
 export class AssetLibrary {
   private readonly loader = new GLTFLoader()
@@ -132,34 +142,6 @@ export class AssetLibrary {
       }),
     )
     this.loaded = true
-  }
-
-  /**
-   * Loads the rigged CC0 Kenney Blocky Character with full skeletal animation clips
-   * (`idle`, `walk`, `sprint`, `pick-up`, `emote-yes`, `holding-both`, etc.).
-   */
-  async loadCourierCharacter(): Promise<LoadedCharacter> {
-    const gltf = await this.loader.loadAsync('/models/characters/character-a.glb')
-    const root = gltf.scene
-    root.traverse((child) => {
-      if ((child as THREE.Mesh).isMesh) {
-        const mesh = child as THREE.Mesh
-        mesh.castShadow = true
-        mesh.receiveShadow = true
-        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
-        for (const m of mats) {
-          if (m instanceof THREE.MeshStandardMaterial) {
-            if (m.map) {
-              m.map.colorSpace = THREE.SRGBColorSpace
-              m.map.needsUpdate = true
-            }
-            m.metalness = 0.08
-            m.roughness = 0.65
-          }
-        }
-      }
-    })
-    return { scene: root, animations: gltf.animations }
   }
 
   clone(

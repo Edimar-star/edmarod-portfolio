@@ -218,6 +218,39 @@ export class AudioFX {
     }
   }
 
+  /**
+   * Deep resonant maritime cargo-ship foghorn (H in World 2 Archipelago!).
+   */
+  playFoghorn(): void {
+    if (this.sfxMuted) return
+    const ctx = this.ensureContext()
+    if (!ctx) return
+    const now = ctx.currentTime
+    const freqs = [92.5, 138.59, 185.0] // Deep F#2 + C#3 maritime horn chord
+
+    const filter = ctx.createBiquadFilter()
+    filter.type = 'lowpass'
+    filter.frequency.value = 520
+
+    const master = ctx.createGain()
+    master.gain.setValueAtTime(0.001, now)
+    master.gain.linearRampToValueAtTime(0.15, now + 0.12)
+    master.gain.setValueAtTime(0.14, now + 0.72)
+    master.gain.exponentialRampToValueAtTime(0.001, now + 1.15)
+
+    filter.connect(master)
+    master.connect(ctx.destination)
+
+    for (const f of freqs) {
+      const osc = ctx.createOscillator()
+      osc.type = 'sawtooth'
+      osc.frequency.setValueAtTime(f, now)
+      osc.connect(filter)
+      osc.start(now)
+      osc.stop(now + 1.18)
+    }
+  }
+
   playPassWhoosh(): void {
     if (this.sfxMuted || !this.ctx || !this.noiseBuffer) return
     const now = this.ctx.currentTime
