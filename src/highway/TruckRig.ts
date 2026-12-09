@@ -31,12 +31,12 @@ export class TruckRig {
 
   private buildTractor(): void {
     // Kenney truck-flat faces +Z; rotate PI so tractor drives cleanly toward -Z!
-    const cab = this.assets.clone('truck-flat', { targetHeight: 2.65 })
+    const cab = this.assets.clone('truck-flat', { targetHeight: 2.68 })
     cab.rotation.y = Math.PI
     cab.position.set(0, 0, -2.55)
-    this.tractorGroup.add(cab)
 
-    // Collect real Kenney wheel nodes for realistic rotation + front steering
+    // Paint the tractor body in bold metallic Freight Crimson-Coral while keeping wheels dark rubber!
+    const paintColor = new THREE.Color('#d94624')
     cab.traverse((obj) => {
       const n = obj.name.toLowerCase()
       if (n.includes('wheel-front')) {
@@ -44,23 +44,101 @@ export class TruckRig {
         this.cabSpinWheels.push(obj)
       } else if (n.includes('wheel-back')) {
         this.cabSpinWheels.push(obj)
+      } else if ((obj as THREE.Mesh).isMesh && !n.includes('wheel')) {
+        const mesh = obj as THREE.Mesh
+        if (mesh.material instanceof THREE.MeshStandardMaterial) {
+          const mat = mesh.material.clone()
+          mat.color.lerp(paintColor, 0.58)
+          mat.roughness = 0.36
+          mat.metalness = 0.28
+          mesh.material = mat
+        }
       }
     })
+    this.tractorGroup.add(cab)
 
-    // Chrome dual vertical exhaust stacks behind cab
+    // Custom sculpted front semi-truck livery: hood accent, aero roof deflector, chrome grille & visor!
+    const liveryRed = new THREE.MeshStandardMaterial({
+      color: '#c93818',
+      roughness: 0.3,
+      metalness: 0.35,
+    })
+    const liveryGold = new THREE.MeshStandardMaterial({
+      color: '#fbbf24',
+      emissive: '#d97706',
+      emissiveIntensity: 0.25,
+      roughness: 0.28,
+      metalness: 0.45,
+    })
     const chromeMat = new THREE.MeshStandardMaterial({
       color: '#e2e8f0',
-      metalness: 0.82,
-      roughness: 0.22,
+      metalness: 0.86,
+      roughness: 0.18,
     })
+    const darkGlassMat = new THREE.MeshStandardMaterial({
+      color: '#171324',
+      roughness: 0.12,
+      metalness: 0.65,
+    })
+
+    // Sculpted aero roof wind-deflector fairing on top of cab
+    const aeroFairing = new THREE.Mesh(new THREE.BoxGeometry(2.02, 0.52, 1.55), liveryRed)
+    aeroFairing.position.set(0, 2.74, -2.75)
+    aeroFairing.rotation.x = 0.22
+    aeroFairing.castShadow = true
+    this.tractorGroup.add(aeroFairing)
+
+    // Golden racing stripe wrapping hood nose & fairing
+    const goldBand = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.14, 1.6), liveryGold)
+    goldBand.position.set(0, 2.52, -2.78)
+    this.tractorGroup.add(goldBand)
+
+    // Bold front chrome radiator grille + painted front bumper + sun visor
+    const grilleFrame = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.72, 0.16), chromeMat)
+    grilleFrame.position.set(0, 1.16, -4.64)
+    grilleFrame.castShadow = true
+    this.tractorGroup.add(grilleFrame)
+
+    for (let i = -2; i <= 2; i++) {
+      const slat = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.06, 0.19), darkGlassMat)
+      slat.position.set(0, 1.16 + i * 0.12, -4.65)
+      this.tractorGroup.add(slat)
+    }
+
+    // Heavy chrome front highway bull-bumper
+    const frontBumper = new THREE.Mesh(new THREE.BoxGeometry(2.26, 0.28, 0.24), chromeMat)
+    frontBumper.position.set(0, 0.54, -4.7)
+    frontBumper.castShadow = true
+    this.tractorGroup.add(frontBumper)
+
+    // Front emblem badge on nose
+    const emblem = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.18, 0.21), liveryGold)
+    emblem.position.set(0, 1.62, -4.62)
+    this.tractorGroup.add(emblem)
+
+    // Sun visor above windshield + side mirrors
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(2.08, 0.12, 0.34), liveryRed)
+    visor.position.set(0, 2.48, -3.92)
+    visor.rotation.x = -0.25
+    this.tractorGroup.add(visor)
+
     for (const side of [-1, 1]) {
-      const stack = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 2.3, 10), chromeMat)
-      stack.position.set(side * 1.16, 1.95, -1.7)
+      const mirrorArm = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.05, 0.05), chromeMat)
+      mirrorArm.position.set(side * 1.18, 1.98, -3.55)
+      this.tractorGroup.add(mirrorArm)
+
+      const mirrorHead = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.42, 0.18), chromeMat)
+      mirrorHead.position.set(side * 1.32, 1.98, -3.55)
+      this.tractorGroup.add(mirrorHead)
+
+      // Dual vertical chrome exhaust stacks behind cab
+      const stack = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.095, 2.45, 10), chromeMat)
+      stack.position.set(side * 1.18, 2.02, -1.72)
       stack.castShadow = true
       this.tractorGroup.add(stack)
     }
 
-    // Golden-hour warm headlights (lens + volumetric light cones + real SpotLight)
+    // Golden-hour warm headlights + volumetric light cones
     const headMat = new THREE.MeshStandardMaterial({
       color: '#fff8dc',
       emissive: '#ffdf88',
@@ -73,20 +151,19 @@ export class TruckRig {
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     })
-    for (const side of [-0.74, 0.74]) {
-      const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.18, 0.08), headMat)
-      lamp.position.set(side, 0.88, -4.55)
+    for (const side of [-0.78, 0.78]) {
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.2, 0.1), headMat)
+      lamp.position.set(side, 0.92, -4.66)
       this.tractorGroup.add(lamp)
 
       const beam = new THREE.Mesh(new THREE.ConeGeometry(1.65, 11.5, 16, 1, true), coneMat)
       beam.rotation.x = -Math.PI / 2
-      beam.position.set(side, 0.72, -10.2)
+      beam.position.set(side, 0.72, -10.3)
       this.tractorGroup.add(beam)
     }
 
-    // Subtle warm headlight SpotLight illuminating road ahead
-    const headLight = new THREE.SpotLight('#ffd88a', 4.2, 34, Math.PI / 4.2, 0.55, 1.2)
-    headLight.position.set(0, 1.4, -4.2)
+    const headLight = new THREE.SpotLight('#ffd88a', 4.4, 36, Math.PI / 4.2, 0.55, 1.2)
+    headLight.position.set(0, 1.4, -4.3)
     const target = new THREE.Object3D()
     target.position.set(0, 0, -18)
     this.tractorGroup.add(target)
@@ -97,17 +174,16 @@ export class TruckRig {
     const amberMat = new THREE.MeshStandardMaterial({
       color: '#fbbf24',
       emissive: '#f59e0b',
-      emissiveIntensity: 2.2,
+      emissiveIntensity: 2.4,
     })
     for (const x of [-0.7, 0, 0.7]) {
       const m = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.08, 0.14), amberMat)
-      m.position.set(x, 2.72, -3.5)
+      m.position.set(x, 3.04, -3.45)
       this.tractorGroup.add(m)
     }
   }
 
   private buildTrailer(): void {
-    // Fifth-wheel hitch pivot behind the cab
     this.trailerPivot.position.set(0, 0, -0.8)
 
     const steelMat = new THREE.MeshStandardMaterial({
@@ -122,21 +198,18 @@ export class TruckRig {
       roughness: 0.4,
     })
 
-    // Main skeletal container flatbed deck
     const deck = new THREE.Mesh(new THREE.BoxGeometry(2.58, 0.28, 6.75), steelMat)
     deck.position.set(0, 0.94, 3.25)
     deck.castShadow = true
     deck.receiveShadow = true
     this.trailerPivot.add(deck)
 
-    // Corner twist-lock rails & reflective amber side strips
     for (const side of [-1.31, 1.31]) {
       const strip = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.1, 6.3), deckTrimMat)
       strip.position.set(side, 0.94, 3.25)
       this.trailerPivot.add(strip)
     }
 
-    // Rear underrun bumper + bright ruby brake lights
     const bumper = new THREE.Mesh(new THREE.BoxGeometry(2.44, 0.24, 0.18), steelMat)
     bumper.position.set(0, 0.62, 6.58)
     bumper.castShadow = true
@@ -155,13 +228,11 @@ export class TruckRig {
       this.trailerPivot.add(tail)
     }
 
-    // Tandem rear trailer wheels using real Kenney CC0 wheel-truck.glb!
     for (const zPos of [4.65, 5.75]) {
       for (const xPos of [-1.18, 1.18]) {
         const wheelHolder = new THREE.Group()
         wheelHolder.position.set(xPos, 0.46, zPos)
         const wheelMesh = this.assets.clone('wheel-truck', { targetHeight: 0.92 })
-        // Center wheel vertically around its axle so rotation.x spins cleanly
         wheelMesh.position.y = -0.46
         if (xPos > 0) wheelMesh.rotation.y = Math.PI
         wheelHolder.add(wheelMesh)
@@ -170,7 +241,6 @@ export class TruckRig {
       }
     }
 
-    // Cargo socket sits cleanly on top of the trailer deck (y = 1.08, z = 3.25)
     this.cargoSocket.position.set(0, 1.08, 3.25)
     this.trailerPivot.add(this.cargoSocket)
   }
@@ -207,6 +277,20 @@ export class TruckRig {
     this.activeContainerStopId = stop.id
   }
 
+  /**
+   * Attaches a container that was physically lowered onto the deck by the gantry crane!
+   */
+  attachContainerFromCrane(mesh: THREE.Group, stopId: string): void {
+    if (this.activeContainer) {
+      this.cargoSocket.remove(this.activeContainer)
+    }
+    mesh.position.set(0, 0, 0)
+    mesh.rotation.set(0, 0, 0)
+    this.cargoSocket.add(mesh)
+    this.activeContainer = mesh
+    this.activeContainerStopId = stopId
+  }
+
   detachActiveContainer(): THREE.Group | null {
     const c = this.activeContainer
     if (!c) return null
@@ -227,12 +311,6 @@ export class TruckRig {
     this.tractorGroup.position.set(0, 0, 0)
   }
 
-  getActiveContainerWorldCenter(out = new THREE.Vector3()): THREE.Vector3 {
-    this.cargoSocket.updateMatrixWorld(true)
-    out.set(0, 1.22, 0)
-    return this.cargoSocket.localToWorld(out)
-  }
-
   update(
     dt: number,
     speed: number,
@@ -241,7 +319,6 @@ export class TruckRig {
     isBoosting: boolean,
     elapsed: number,
   ): void {
-    // Cab steering & gentle body roll
     const targetSteer = THREE.MathUtils.clamp(-lateralVelocity * 0.055, -0.35, 0.35)
     const cabRoll = THREE.MathUtils.clamp(lateralVelocity * 0.0085, -0.075, 0.075)
     this.tractorGroup.rotation.z = THREE.MathUtils.lerp(this.tractorGroup.rotation.z, cabRoll, Math.min(1, dt * 10))
@@ -251,42 +328,31 @@ export class TruckRig {
       Math.min(1, dt * 10),
     )
 
-    // Subtle diesel suspension hum
     const vib = Math.sin(elapsed * 26) * (0.008 + Math.min(speed, 40) * 0.0005)
     this.tractorGroup.position.y = vib
 
-    // Articulated trailer yaw lags behind cab lateral movement (realistic semi-truck sway!)
     const desiredTrailerYaw = THREE.MathUtils.clamp(lateralVelocity * 0.026, -0.24, 0.24)
     this.trailerYaw = THREE.MathUtils.lerp(this.trailerYaw, desiredTrailerYaw, Math.min(1, dt * 4.5))
     this.trailerPivot.rotation.y = this.trailerYaw
     this.trailerPivot.rotation.z = cabRoll * 0.55
 
-    // Spin wheels proportionally to speed
     const wheelDelta = speed * dt * 1.15
-    for (const w of this.cabSpinWheels) {
-      w.rotation.x += wheelDelta
-    }
-    for (const w of this.cabSteerWheels) {
-      w.rotation.y = targetSteer
-    }
-    for (const w of this.trailerWheels) {
-      w.rotation.x -= wheelDelta
-    }
+    for (const w of this.cabSpinWheels) w.rotation.x += wheelDelta
+    for (const w of this.cabSteerWheels) w.rotation.y = targetSteer
+    for (const w of this.trailerWheels) w.rotation.x -= wheelDelta
 
-    // Brake light glow
     const brakeIntensity = isBraking ? 4.4 : 1.25
     for (const mat of this.brakeLightMats) {
       mat.emissiveIntensity = THREE.MathUtils.lerp(mat.emissiveIntensity, brakeIntensity, Math.min(1, dt * 14))
     }
 
-    // Subtle golden-lit exhaust puffs while driving / boosting
     this.exhaustTimer -= dt
     if (this.exhaustTimer <= 0 && speed > 4) {
       this.exhaustTimer = isBoosting ? 0.045 : 0.14
       const puff = this.exhaustPuffs.find((p) => p.life <= 0)
       if (puff) {
-        const side = Math.random() > 0.5 ? 1.16 : -1.16
-        puff.mesh.position.set(side, 3.18, -1.7)
+        const side = Math.random() > 0.5 ? 1.18 : -1.18
+        puff.mesh.position.set(side, 3.28, -1.72)
         puff.mesh.scale.setScalar(isBoosting ? 1.15 : 0.72)
         puff.mesh.visible = true
         puff.life = 0.65
