@@ -123,7 +123,7 @@ function renderAboutDrawer(): string {
 
       <div class="btn-row">
         <button type="button" class="btn btn-ink" data-open-drawer="experience">Experience Timeline →</button>
-        <button type="button" class="btn btn-coral" data-enter-port>Sail Projects Archipelago ⛵</button>
+        <button type="button" class="btn btn-coral" data-enter-port>Operate Giant Crane Yard 🏗️</button>
       </div>
     </div>
   `
@@ -212,9 +212,9 @@ function renderAllProjectsDrawer(telemetry: EcosystemTelemetry | null): string {
   return `
     <div class="drawer-head">
       <div>
-        <div class="kicker">CARIBBEAN ARCHIPELAGO · ${PROJECTS.length} LIVE PROJECT ISLANDS</div>
+        <div class="kicker">CONTAINER TERMINAL · ${PROJECTS.length} LIVE PROJECT BAYS</div>
         <h2>Projects Directory on edmarod.com</h2>
-        <div class="meta-line">Auto-sail your cargo ship to any project island or launch the live app directly</div>
+        <div class="meta-line">Auto-Crane grabs and scans any project container, or launch the live app directly</div>
       </div>
       <button type="button" class="drawer-close" data-close-drawer aria-label="Close">✕</button>
     </div>
@@ -236,7 +236,7 @@ function renderAllProjectsDrawer(telemetry: EcosystemTelemetry | null): string {
           </div>
           <div class="btn-row">
             <a class="btn btn-coral" href="${esc(p.liveUrl)}" target="_blank" rel="noopener noreferrer">Launch Live ↗</a>
-            <button type="button" class="btn btn-ink" data-deliver-project="${esc(p.slug)}">Sail to Island ⛵</button>
+            <button type="button" class="btn btn-ink" data-deliver-project="${esc(p.slug)}">Auto-Crane &amp; Scan 🏗️</button>
             <a class="btn btn-paper" href="${esc(p.repoUrl)}" target="_blank" rel="noopener noreferrer">GitHub</a>
           </div>
         </article>
@@ -273,7 +273,7 @@ function renderSingleProjectDrawer(project: Project, telemetry: EcosystemTelemet
   return `
     <div class="drawer-head">
       <div>
-        <div class="kicker" style="color:${esc(project.accentHex)};">ISLAND ${esc(project.index)} · ${esc(project.phase)}</div>
+        <div class="kicker" style="color:${esc(project.accentHex)};">SCANNED CONTAINER · BAY ${esc(project.index)} · ${esc(project.phase)}</div>
         <h2>${esc(project.name)}</h2>
         <div class="meta-line" style="color:${color};font-weight:700;">● ${esc(label)} · ${esc(latency)} · ${esc(uptime)}</div>
       </div>
