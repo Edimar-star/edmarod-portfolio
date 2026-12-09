@@ -253,7 +253,7 @@ export class DepotBay {
     this.conveyorGroup.add(laserCurtain)
 
     // Dedicated Receiving & Sorting Station Building at the far end of the conveyor (local z = +8.6)
-    const intakeStation = assets.clone('building-e', { targetHeight: 4.8 })
+    const intakeStation = assets.clone('building-d', { targetHeight: 4.8 })
     intakeStation.position.set(0, 0, 9.4)
     intakeStation.rotation.y = Math.PI
     this.conveyorGroup.add(intakeStation)

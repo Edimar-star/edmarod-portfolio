@@ -410,9 +410,9 @@ export class CraneYardWorld {
     this.scannerConveyor.add(convDeck)
 
     // Stationary steel side rails (ZERO spinning bars!)
-    const railMat = new THREE.MeshStandardMaterial({ color: '#94a3b8', metalness: 0.72, roughness: 0.28 })
+    const convRailMat = new THREE.MeshStandardMaterial({ color: '#94a3b8', metalness: 0.72, roughness: 0.28 })
     for (const sz of [-1.05, 1.05]) {
-      const sideRail = new THREE.Mesh(new THREE.BoxGeometry(7.8, 0.22, 0.12), railMat)
+      const sideRail = new THREE.Mesh(new THREE.BoxGeometry(7.8, 0.22, 0.12), convRailMat)
       sideRail.position.set(3.9, 0.64, sz)
       this.scannerConveyor.add(sideRail)
     }
@@ -458,7 +458,7 @@ export class CraneYardWorld {
     this.scannerConveyor.add(laserCurtain)
 
     // Dedicated Cargo Processing & Sorting Terminal Building at the end of the belt!
-    const processingBldg = this.assets.clone('building-e', { targetHeight: 5.4 })
+    const processingBldg = this.assets.clone('building-d', { targetHeight: 5.4 })
     processingBldg.position.set(9.7, 0, 0)
     processingBldg.rotation.y = -Math.PI / 2
     this.scannerConveyor.add(processingBldg)
