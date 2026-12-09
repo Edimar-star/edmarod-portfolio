@@ -3,8 +3,8 @@ import { PROJECTS, type Project } from '../data/projects'
 import type { EcosystemTelemetry } from '../services/status'
 import { statusColorHex } from '../services/status'
 import type { AssetLibrary, ModelKey } from '../highway/AssetLibrary'
-import { AudioFX } from '../highway/AudioFX'
-import { createGoldenHourSkyDome } from '../highway/textures'
+import type { AudioFX } from '../highway/AudioFX'
+import { createDynamicSkyDome, TIME_PRESETS, type DynamicSkyRig, type TimeOfDay } from '../highway/environment'
 import { TruckRig } from '../highway/TruckRig'
 
 interface PortStation {
@@ -103,11 +103,17 @@ function createBoardwalkTexture(): THREE.CanvasTexture {
 export class ProjectsPortWorld {
   private readonly container: HTMLElement
   private readonly assets: AssetLibrary
+  private readonly audio: AudioFX
   private readonly callbacks: PortCallbacks
   private readonly renderer: THREE.WebGLRenderer
   private readonly scene = new THREE.Scene()
   private readonly camera: THREE.PerspectiveCamera
-  private readonly audio = new AudioFX()
+
+  private skyRig!: DynamicSkyRig
+  private hemiLight!: THREE.HemisphereLight
+  private sunLight!: THREE.DirectionalLight
+  private waterMat!: THREE.MeshStandardMaterial
+  private lampBulbMat!: THREE.MeshStandardMaterial
 
   private readonly stations: PortStation[] = []
   private readonly courierRoot = new THREE.Group()
@@ -148,9 +154,10 @@ export class ProjectsPortWorld {
   private hudEmitTimer = 0
   private disposed = false
 
-  constructor(container: HTMLElement, assets: AssetLibrary, callbacks: PortCallbacks) {
+  constructor(container: HTMLElement, assets: AssetLibrary, audio: AudioFX, callbacks: PortCallbacks) {
     this.container = container
     this.assets = assets
+    this.audio = audio
     this.callbacks = callbacks
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
@@ -181,28 +188,54 @@ export class ProjectsPortWorld {
   }
 
   private setupLighting(): void {
-    this.scene.fog = new THREE.FogExp2('#df8b5c', 0.0042)
-    this.scene.background = new THREE.Color('#df8b5c')
-    this.scene.add(createGoldenHourSkyDome())
+    const init = TIME_PRESETS.sunset
+    this.scene.fog = new THREE.FogExp2(init.fogColor, init.fogDensity)
+    this.scene.background = new THREE.Color(init.fogColor)
+    this.skyRig = createDynamicSkyDome(init)
+    this.scene.add(this.skyRig.mesh)
 
-    const hemi = new THREE.HemisphereLight('#ffe0b2', '#52344c', 1.2)
-    this.scene.add(hemi)
+    this.hemiLight = new THREE.HemisphereLight(init.hemiSky, init.hemiGround, init.hemiIntensity)
+    this.scene.add(this.hemiLight)
 
-    const sun = new THREE.DirectionalLight('#ffbe73', 2.45)
-    sun.position.set(-28, 34, -46)
-    sun.castShadow = true
-    sun.shadow.mapSize.set(2048, 2048)
+    this.sunLight = new THREE.DirectionalLight(init.dirColor, init.dirIntensity)
+    this.sunLight.position.set(-28, 34, -46)
+    this.sunLight.castShadow = true
+    this.sunLight.shadow.mapSize.set(2048, 2048)
     const d = 58
-    sun.shadow.camera.left = -d
-    sun.shadow.camera.right = d
-    sun.shadow.camera.top = d
-    sun.shadow.camera.bottom = -d
-    sun.shadow.bias = -0.0005
-    this.scene.add(sun)
+    this.sunLight.shadow.camera.left = -d
+    this.sunLight.shadow.camera.right = d
+    this.sunLight.shadow.camera.top = d
+    this.sunLight.shadow.camera.bottom = -d
+    this.sunLight.shadow.bias = -0.0005
+    this.scene.add(this.sunLight)
 
     const fill = new THREE.DirectionalLight('#a5b4fc', 0.5)
     fill.position.set(22, 16, 32)
     this.scene.add(fill)
+  }
+
+  setTimeOfDay(tod: TimeOfDay): void {
+    const p = TIME_PRESETS[tod]
+    this.skyRig.applyPreset(p)
+    if (this.scene.fog instanceof THREE.FogExp2) {
+      this.scene.fog.color.set(p.fogColor)
+      this.scene.fog.density = p.fogDensity
+    }
+    this.scene.background = new THREE.Color(p.fogColor)
+    this.hemiLight.color.set(p.hemiSky)
+    this.hemiLight.groundColor.set(p.hemiGround)
+    this.hemiLight.intensity = p.hemiIntensity
+    this.sunLight.color.set(p.dirColor)
+    this.sunLight.intensity = p.dirIntensity
+    this.sunLight.position.set(...p.dirOffset)
+    if (this.waterMat) {
+      this.waterMat.color.set(p.oceanColor)
+      this.waterMat.emissive.set(p.oceanEmissive)
+    }
+    if (this.lampBulbMat) {
+      this.lampBulbMat.emissiveIntensity = p.lampBulbIntensity
+    }
+    this.renderer.toneMappingExposure = p.exposure
   }
 
   private buildPortEnvironment(): void {
@@ -214,17 +247,15 @@ export class ProjectsPortWorld {
     this.pierMinZ = 24 - pierLength + 6
     this.pierMaxZ = 20
 
-    // Shimmering golden-hour harbor water surrounding the port pier
-    const water = new THREE.Mesh(
-      new THREE.PlaneGeometry(520, 520),
-      new THREE.MeshStandardMaterial({
-        color: '#6b3e5a',
-        emissive: '#4d2336',
-        emissiveIntensity: 0.35,
-        roughness: 0.18,
-        metalness: 0.72,
-      }),
-    )
+    // Shimmering harbor water surrounding the port pier
+    this.waterMat = new THREE.MeshStandardMaterial({
+      color: '#6b3e5a',
+      emissive: '#4d2336',
+      emissiveIntensity: 0.35,
+      roughness: 0.18,
+      metalness: 0.72,
+    })
+    const water = new THREE.Mesh(new THREE.PlaneGeometry(520, 520), this.waterMat)
     water.rotation.x = -Math.PI / 2
     water.position.set(0, -1.1, pierCenterZ)
     this.scene.add(water)
@@ -247,8 +278,8 @@ export class ProjectsPortWorld {
       this.scene.add(curb)
     }
 
-    // Coastal palms & warm streetlights flanking the pier
-    const lampBulbMat = new THREE.MeshStandardMaterial({
+    // Coastal palms & warm streetlights flanking the pier (FIXED arm orientation inward!)
+    this.lampBulbMat = new THREE.MeshStandardMaterial({
       color: '#ffe5a3',
       emissive: '#ffae3d',
       emissiveIntensity: 3.0,
@@ -257,12 +288,12 @@ export class ProjectsPortWorld {
     for (let z = 18; z > this.pierMinZ - 4; z -= 16) {
       for (const side of [-1, 1]) {
         const lamp = this.assets.clone('light-curved', { targetHeight: 6.2 })
-        lamp.position.set(side * 20.4, 0, z)
-        lamp.rotation.y = side === -1 ? Math.PI / 2 : -Math.PI / 2
+        lamp.position.set(side * 20.6, 0, z)
+        lamp.rotation.y = side === -1 ? -Math.PI / 2 : Math.PI / 2
         this.scene.add(lamp)
 
-        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 8), lampBulbMat)
-        bulb.position.set(side * 19.1, 5.9, z)
+        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 8), this.lampBulbMat)
+        bulb.position.set(side * 19.65, 5.98, z)
         this.scene.add(bulb)
 
         const palm = this.assets.clone(palmKeys[Math.abs(Math.round(z)) % palmKeys.length], { targetHeight: 7.4 })
