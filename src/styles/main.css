@@ -505,6 +505,98 @@ body,
   white-space: nowrap;
 }
 
+/* ==================== CRASH / GAME OVER MODAL ==================== */
+.crash-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 42;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(18, 10, 22, 0.56);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.25s ease, visibility 0.25s ease;
+}
+
+.crash-overlay.is-open {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.crash-card {
+  width: min(440px, 94vw);
+  padding: 24px 24px 22px;
+  border-radius: 18px;
+  background: rgba(24, 17, 31, 0.94);
+  border: 1.5px solid rgba(239, 91, 60, 0.72);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+  text-align: center;
+}
+
+.crash-kicker {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: #fca5a5;
+}
+
+.crash-title {
+  margin: 8px 0 6px;
+  font-family: var(--font-display);
+  font-size: 32px;
+  color: #fff8ed;
+}
+
+.crash-sub {
+  margin: 0 0 18px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--sunset-muted);
+}
+
+.crash-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+.crash-stats > div {
+  padding: 10px 8px;
+  border-radius: 12px;
+  background: rgba(255, 245, 230, 0.06);
+  border: 1px solid rgba(255, 206, 148, 0.18);
+}
+
+.crash-stats span {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--sunset-muted);
+}
+
+.crash-stats strong {
+  display: block;
+  margin-top: 3px;
+  font-family: var(--font-mono);
+  font-size: 18px;
+  color: #fde047;
+}
+
+.crash-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
 /* ==================== MOBILE TOUCH CONTROLS ==================== */
 .touch-controls {
   display: none;

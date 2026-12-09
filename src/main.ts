@@ -1,6 +1,6 @@
 import './styles/main.css'
 import { PROFILE } from './data/profile'
-import { HighwayGame, type HighwayHudSnapshot } from './highway/HighwayGame'
+import { HighwayGame, type CrashSummary, type HighwayHudSnapshot } from './highway/HighwayGame'
 import { HIGHWAY_STOPS, type HighwayStop } from './highway/stops'
 import { fetchEcosystemTelemetry, type EcosystemTelemetry } from './services/status'
 import { renderDrawer, type DrawerView } from './ui/renderers'
@@ -15,7 +15,7 @@ app.innerHTML = `
       <div class="loader-kicker">EDMAROD FREIGHT CORRIDOR · BARRANQUILLA → CLOUD</div>
       <h1 class="loader-title">Golden-Hour Container Highway</h1>
       <p class="loader-sub">
-        Loading 32 CC0 3D models (Kenney.nl) — steer your semi-truck through sunset traffic and unload containers at 9 CV &amp; live project depots.
+        Loading 32 CC0 3D models &amp; textures (Kenney.nl) — dodge sunset traffic or pull into any of the 9 CV &amp; live project depots.
       </p>
       <div class="loader-bar-track">
         <div id="loader-fill" class="loader-bar-fill"></div>
@@ -24,6 +24,32 @@ app.innerHTML = `
     </div>
 
     <div id="toast-stack" class="toast-stack"></div>
+
+    <div id="crash-modal" class="crash-overlay" aria-hidden="true">
+      <div class="crash-card">
+        <div class="crash-kicker">COLLISION DETECTED · FREIGHT RUN ENDED</div>
+        <h2 class="crash-title">Truck Wrecked!</h2>
+        <p class="crash-sub">Watch your articulated trailer clearance when weaving between lanes — or enable Auto-Pilot (P).</p>
+        <div class="crash-stats">
+          <div>
+            <span>SCORE</span>
+            <strong id="crash-score">0</strong>
+          </div>
+          <div>
+            <span>BEST COMBO</span>
+            <strong id="crash-combo">×1</strong>
+          </div>
+          <div>
+            <span>DEPOTS</span>
+            <strong id="crash-depots">0/9</strong>
+          </div>
+        </div>
+        <div class="crash-actions">
+          <button type="button" id="btn-retry-run" class="dock-cta">↻ Retry Highway Run [R]</button>
+          <button type="button" id="btn-crash-cv" class="hud-btn">Open CV &amp; Projects</button>
+        </div>
+      </div>
+    </div>
 
     <div class="hud-layer">
       <div class="hud-top">
@@ -109,6 +135,10 @@ const loader = document.getElementById('loader')!
 const loaderFill = document.getElementById('loader-fill')!
 const loaderPct = document.getElementById('loader-pct')!
 const toastStack = document.getElementById('toast-stack')!
+const crashModal = document.getElementById('crash-modal')!
+const crashScore = document.getElementById('crash-score')!
+const crashCombo = document.getElementById('crash-combo')!
+const crashDepots = document.getElementById('crash-depots')!
 const statusDot = document.getElementById('status-dot')!
 const statusText = document.getElementById('status-text')!
 const routeBar = document.getElementById('route-bar')!
@@ -127,6 +157,7 @@ const drawerSheet = document.getElementById('drawer-sheet')!
 
 let telemetry: EcosystemTelemetry | null = null
 let activeStop: HighwayStop | null = null
+let isCrashed = false
 
 function showToast(text: string, tone: 'gold' | 'emerald' | 'coral' = 'gold'): void {
   const el = document.createElement('div')
@@ -143,7 +174,23 @@ function showToast(text: string, tone: 'gold' | 'emerald' | 'coral' = 'gold'): v
   }, 2100)
 }
 
+function hideCrashModal(): void {
+  isCrashed = false
+  crashModal.classList.remove('is-open')
+  crashModal.setAttribute('aria-hidden', 'true')
+}
+
+function showCrashModal(summary: CrashSummary): void {
+  isCrashed = true
+  crashScore.textContent = summary.score.toLocaleString('en-US')
+  crashCombo.textContent = `×${summary.bestCombo}`
+  crashDepots.textContent = `${summary.deliveredCount}/9`
+  crashModal.classList.add('is-open')
+  crashModal.setAttribute('aria-hidden', 'false')
+}
+
 function openDrawer(view: DrawerView, stop?: HighwayStop): void {
+  hideCrashModal()
   activeStop = stop ?? null
   let nextStop: HighwayStop | undefined
   if (stop) {
@@ -172,13 +219,16 @@ const game = new HighwayGame(canvasMount, {
   },
   onReady: () => {
     loader.classList.add('is-hidden')
-    showToast('GOLDEN-HOUR HIGHWAY READY · DODGE TRAFFIC OR PULL INTO ANY DEPOT', 'gold')
+    showToast('GOLDEN-HOUR HIGHWAY READY · AVOID CRASHES OR PULL INTO ANY DEPOT', 'gold')
   },
   onEventToast: (text, tone) => {
     showToast(text, tone)
   },
   onStopUnloaded: (stop) => {
     openDrawer(stop.drawerView, stop)
+  },
+  onGameOver: (summary) => {
+    showCrashModal(summary)
   },
   onHudUpdate: (hud: HighwayHudSnapshot) => {
     hudSpeed.textContent = String(hud.speedKmh)
@@ -199,7 +249,6 @@ const game = new HighwayGame(canvasMount, {
     btnAutopilot.textContent = hud.autopilot ? 'AUTO: ON' : 'AUTO-PILOT'
     btnMute.textContent = hud.muted ? 'SFX OFF' : 'SFX ON'
 
-    // Highlight route pills
     const pills = routeBar.querySelectorAll<HTMLButtonElement>('[data-stop-id]')
     for (const pill of pills) {
       const id = pill.dataset.stopId ?? ''
@@ -207,7 +256,6 @@ const game = new HighwayGame(canvasMount, {
       pill.classList.toggle('is-next', id === hud.nextStop.id)
     }
 
-    // Show approach prompt ONLY when near a bay while driving
     if (hud.mode === 'driving' && hud.nearestStop) {
       dockPrompt.classList.add('is-visible')
       dockTitle.textContent = `EXIT ${hud.nearestStop.index} · ${hud.nearestStop.title.toUpperCase()}`
@@ -217,10 +265,10 @@ const game = new HighwayGame(canvasMount, {
   },
 })
 
-// Route bar fast-forward click
 routeBar.addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-stop-id]')
   if (!btn?.dataset.stopId) return
+  hideCrashModal()
   if (drawerSheet.classList.contains('is-open')) {
     drawerSheet.classList.remove('is-open')
     drawerBackdrop.classList.remove('is-open')
@@ -234,6 +282,15 @@ document.getElementById('btn-cv')!.addEventListener('click', () => {
 
 document.getElementById('btn-manifest')!.addEventListener('click', () => {
   openDrawer({ kind: 'projects-all' })
+})
+
+document.getElementById('btn-retry-run')!.addEventListener('click', () => {
+  hideCrashModal()
+  game.retryRun()
+})
+
+document.getElementById('btn-crash-cv')!.addEventListener('click', () => {
+  openDrawer({ kind: 'about' }, HIGHWAY_STOPS[0])
 })
 
 btnAutopilot.addEventListener('click', () => {
@@ -272,6 +329,10 @@ drawerSheet.addEventListener('click', (e) => {
 window.addEventListener('keydown', (e) => {
   if (e.code === 'Escape' && drawerSheet.classList.contains('is-open')) {
     closeDrawer()
+  } else if (isCrashed && (e.code === 'KeyR' || e.code === 'Space' || e.code === 'Enter')) {
+    e.preventDefault()
+    hideCrashModal()
+    game.retryRun()
   }
 })
 
@@ -300,7 +361,6 @@ bindHold('touch-left', () => (touchSteer = -1), () => (touchSteer = 0))
 bindHold('touch-right', () => (touchSteer = 1), () => (touchSteer = 0))
 bindHold('touch-boost', () => (touchBoost = true), () => (touchBoost = false))
 
-// Hydrate live telemetry from https://status.edmarod.com/api/status
 void fetchEcosystemTelemetry().then((data) => {
   if (!data) return
   telemetry = data
