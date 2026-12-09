@@ -10,6 +10,12 @@ All 3D `.glb` models located in `public/models/` are sourced from **Kenney** ([k
 - **Nature Kit** (`https://kenney.nl/assets/nature-kit`) — Coastal palm trees, roadside trees, and rocks.
 - **Three.js Official Examples (`Stork.glb`)** (`https://github.com/mrdoob/three.js`, MIT License / Mirada RO.ME) — Morph-target animated soaring coastal birds (`public/models/nature/Stork.glb`).
 
+## Music Tracks (CC0 1.0 Public Domain — OpenGameArt.org)
+
+- **Chill Lo-Fi** (`public/audio/chill-lofi.mp3`) — `https://opengameart.org/content/chill-lofi-inspired` (CC0 1.0 Universal)
+- **Night Prowler** (`public/audio/night-prowler.mp3`) — `https://opengameart.org/content/night-prowler` (CC0 1.0 Universal)
+- **Cyberpunk Moonlight Sonata** (`public/audio/cyberpunk.mp3`) — `https://opengameart.org/content/cyberpunk-moonlight-sonata` (CC0 1.0 Universal)
+
 ## License
 
 > CC0 1.0 Universal (Public Domain Dedication)  
