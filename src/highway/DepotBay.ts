@@ -89,12 +89,17 @@ export class DepotBay {
   private readonly statusBeaconMat: THREE.MeshStandardMaterial
   private readonly bayGlowMat: THREE.MeshBasicMaterial
   private readonly deliveredAnchor = new THREE.Group()
+  private readonly conveyorGroup = new THREE.Group()
+  private readonly conveyorRollers: THREE.Mesh[] = []
+  private activeParcel: { mesh: THREE.Group; progress: number } | null = null
+  private readonly assets: AssetLibrary
 
   private craneAnim: CraneAnim | null = null
   delivered = false
 
   constructor(stop: HighwayStop, assets: AssetLibrary) {
     this.stop = stop
+    this.assets = assets
     this.group.position.set(0, 0, stop.z)
 
     const accentGlowMat = new THREE.MeshStandardMaterial({
@@ -180,6 +185,50 @@ export class DepotBay {
 
     this.deliveredAnchor.position.set(PAD_DROP_X, 0.15, 0)
     this.group.add(this.deliveredAnchor)
+
+    // 4B. 3D Package Conveyor & Unpacking Machine extending forward (+Z) from the drop pad!
+    // Every time the user steps through packages in the drawer, a 3D crate rolls down this conveyor!
+    this.conveyorGroup.position.set(PAD_DROP_X, 0, 4.4)
+    const convFrameMat = new THREE.MeshStandardMaterial({ color: '#272334', roughness: 0.55, metalness: 0.45 })
+    const convDeck = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.55, 6.2), convFrameMat)
+    convDeck.position.set(0, 0.32, 3.1)
+    convDeck.castShadow = true
+    convDeck.receiveShadow = true
+    this.conveyorGroup.add(convDeck)
+
+    const rollerMat = new THREE.MeshStandardMaterial({ color: '#94a3b8', metalness: 0.7, roughness: 0.3 })
+    const rollerGeo = new THREE.CylinderGeometry(0.11, 0.11, 1.85, 8)
+    for (let r = 0; r < 9; r++) {
+      const roller = new THREE.Mesh(rollerGeo, rollerMat)
+      roller.rotation.z = Math.PI / 2
+      roller.position.set(0, 0.62, 0.5 + r * 0.65)
+      this.conveyorGroup.add(roller)
+      this.conveyorRollers.push(roller)
+    }
+
+    // Glowing holographic arch scanner straddling the middle of the package conveyor!
+    for (const sx of [-1.05, 1.05]) {
+      const archLeg = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.2, 0.24), accentGlowMat)
+      archLeg.position.set(sx, 1.45, 3.2)
+      this.conveyorGroup.add(archLeg)
+    }
+    const archTop = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.24, 0.32), accentGlowMat)
+    archTop.position.set(0, 2.55, 3.2)
+    this.conveyorGroup.add(archTop)
+
+    const laserCurtain = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.9, 1.9),
+      new THREE.MeshBasicMaterial({
+        color: stop.accentHex,
+        transparent: true,
+        opacity: 0.22,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    )
+    laserCurtain.position.set(0, 1.55, 3.2)
+    this.conveyorGroup.add(laserCurtain)
+    this.group.add(this.conveyorGroup)
 
     // 5. CANTILEVER PORTAL GANTRY CRANE:
     // Heavy legs stand strictly in the right yard (x = 12.6 and x = 22.6) while the massive
@@ -417,6 +466,10 @@ export class DepotBay {
 
   startReload(nextContainer: THREE.Group, onComplete: (loadedMesh: THREE.Group) => void): void {
     this.cancelActiveCrane()
+    if (this.activeParcel) {
+      this.conveyorGroup.remove(this.activeParcel.mesh)
+      this.activeParcel = null
+    }
     while (this.deliveredAnchor.children.length > 0) {
       this.deliveredAnchor.remove(this.deliveredAnchor.children[0])
     }
@@ -441,10 +494,36 @@ export class DepotBay {
     }
   }
 
+  dispensePackage(accentHex: string): void {
+    if (this.activeParcel) {
+      this.conveyorGroup.remove(this.activeParcel.mesh)
+    }
+    const crate = this.assets.clone('box', { targetHeight: 1.05, tintHex: accentHex, tintStrength: 0.5 })
+    const stripe = new THREE.Mesh(
+      new THREE.BoxGeometry(1.12, 0.16, 1.12),
+      new THREE.MeshStandardMaterial({ color: accentHex, emissive: accentHex, emissiveIntensity: 0.9 }),
+    )
+    stripe.position.y = 0.55
+    crate.add(stripe)
+    crate.position.set(0, 0.72, 0.3)
+    this.conveyorGroup.add(crate)
+    this.activeParcel = { mesh: crate, progress: 0 }
+  }
+
   update(dt: number, elapsed: number): void {
     this.bayGlowMat.opacity = this.delivered
       ? 0.2
       : 0.3 + Math.sin(elapsed * 3.8 + this.stop.z * 0.05) * 0.16
+
+    // Animate 3D package rolling out of container through the laser unpacking machine!
+    if (this.activeParcel) {
+      this.activeParcel.progress = Math.min(1, this.activeParcel.progress + dt * 1.45)
+      const ease = 1 - Math.pow(1 - this.activeParcel.progress, 2.4)
+      this.activeParcel.mesh.position.z = THREE.MathUtils.lerp(0.3, 4.9, ease)
+      for (const r of this.conveyorRollers) {
+        r.rotation.x += dt * (this.activeParcel.progress < 1 ? 8 : 0.4)
+      }
+    }
 
     if (!this.craneAnim) return
 
