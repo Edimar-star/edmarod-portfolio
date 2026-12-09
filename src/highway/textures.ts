@@ -6,9 +6,21 @@ export function createHighwayAsphaltTexture(): THREE.CanvasTexture {
   canvas.height = 1024
   const ctx = canvas.getContext('2d')!
 
+  // 4-Lane Highway width = 21.0m (x = -8.4 .. +12.6, centered at x = +2.1)
+  // Left shoulder: 0..102 (-8.4..-6.3)
+  // Lane 1 (-4.2): 102..307 (center 205)
+  // Lane 2 ( 0.0): 307..512 (center 410)
+  // Lane 3 (+4.2): 512..717 (center 614)
+  // Lane 4 (+8.4 EXIT LANE): 717..922 (center 819)
+  // Right shoulder: 922..1024 (+10.5..+12.6)
+
   // Warm sunset-lit dark slate asphalt base
   ctx.fillStyle = '#2b2833'
   ctx.fillRect(0, 0, 1024, 1024)
+
+  // Subtle distinct warm-tinted surface for Dedicated Lane 4 (EXIT / SERVICE LANE)
+  ctx.fillStyle = '#322b38'
+  ctx.fillRect(717, 0, 205, 1024)
 
   // Subtle asphalt aggregate grain
   for (let i = 0; i < 16000; i++) {
@@ -19,36 +31,52 @@ export function createHighwayAsphaltTexture(): THREE.CanvasTexture {
     ctx.fillRect(x, y, 2, 3)
   }
 
-  // Subtle darker tire-track grooves on each of the 3 lanes
-  // Road width = 16.4m => lanes at x = -4.2, 0, +4.2 => normalized u = 0.244, 0.50, 0.756
-  const laneCenters = [250, 512, 774]
+  // Subtle darker tire-track grooves on all 4 lanes
+  const laneCenters = [205, 410, 614, 819]
   for (const cx of laneCenters) {
-    const grad = ctx.createLinearGradient(cx - 88, 0, cx + 88, 0)
+    const grad = ctx.createLinearGradient(cx - 72, 0, cx + 72, 0)
     grad.addColorStop(0, 'rgba(18, 16, 24, 0)')
-    grad.addColorStop(0.28, 'rgba(18, 16, 24, 0.28)')
-    grad.addColorStop(0.5, 'rgba(18, 16, 24, 0.06)')
-    grad.addColorStop(0.72, 'rgba(18, 16, 24, 0.28)')
+    grad.addColorStop(0.28, 'rgba(18, 16, 24, 0.26)')
+    grad.addColorStop(0.5, 'rgba(18, 16, 24, 0.05)')
+    grad.addColorStop(0.72, 'rgba(18, 16, 24, 0.26)')
     grad.addColorStop(1, 'rgba(18, 16, 24, 0)')
     ctx.fillStyle = grad
-    ctx.fillRect(cx - 88, 0, 176, 1024)
+    ctx.fillRect(cx - 72, 0, 144, 1024)
   }
 
-  // Outer shoulder strips (warm amber-tinted concrete edge)
+  // Outer shoulder strips
   ctx.fillStyle = '#3c343f'
-  ctx.fillRect(0, 0, 74, 1024)
-  ctx.fillRect(950, 0, 74, 1024)
+  ctx.fillRect(0, 0, 96, 1024)
+  ctx.fillRect(928, 0, 96, 1024)
 
-  // Solid left amber highway edge line & right crisp warm-white edge line
+  // Solid left amber highway edge line & right crisp white edge line
   ctx.fillStyle = '#f59e0b'
-  ctx.fillRect(82, 0, 14, 1024)
+  ctx.fillRect(96, 0, 12, 1024)
   ctx.fillStyle = '#f8ead8'
-  ctx.fillRect(928, 0, 14, 1024)
+  ctx.fillRect(916, 0, 12, 1024)
 
-  // Dashed lane dividers between Left/Center (u=381) and Center/Right (u=643)
+  // Crisp white dashed dividers between Traffic Lanes 1|2 (307) and 2|3 (512)
   ctx.fillStyle = '#f7e6cf'
   for (let y = 32; y < 1024; y += 160) {
-    ctx.fillRect(375, y, 12, 86)
-    ctx.fillRect(637, y, 12, 86)
+    ctx.fillRect(302, y, 10, 84)
+    ctx.fillRect(507, y, 10, 84)
+  }
+
+  // Prominent golden-amber dashed divider separating Traffic Lane 3 from EXIT LANE 4 (717)
+  ctx.fillStyle = '#fbbf24'
+  for (let y = 16; y < 1024; y += 96) {
+    ctx.fillRect(711, y, 12, 54)
+  }
+
+  // Painted EXIT LANE forward chevrons & subtle stencil along Lane 4 center (u = 819)
+  ctx.strokeStyle = 'rgba(251, 191, 36, 0.36)'
+  ctx.lineWidth = 10
+  for (const cy of [256, 768]) {
+    ctx.beginPath()
+    ctx.moveTo(775, cy + 36)
+    ctx.lineTo(819, cy - 16)
+    ctx.lineTo(863, cy + 36)
+    ctx.stroke()
   }
 
   const tex = new THREE.CanvasTexture(canvas)
@@ -169,7 +197,7 @@ export function createHighwaySignTexture(
   ctx.textAlign = 'left'
   ctx.fillStyle = '#fde68a'
   ctx.font = '800 28px "JetBrains Mono", monospace'
-  ctx.fillText('EDMAROD CORRIDOR · RIGHT OFF-RAMP', 44, 90)
+  ctx.fillText('EDMAROD CORRIDOR · STAY IN LANE 4 (EXIT LANE)', 44, 90)
 
   // Giant bold high-legibility white title
   ctx.fillStyle = '#ffffff'
@@ -186,7 +214,7 @@ export function createHighwaySignTexture(
   ctx.fillRect(44, 260, 936, 46)
   ctx.fillStyle = '#fef08a'
   ctx.font = '800 26px "JetBrains Mono", monospace'
-  ctx.fillText('PULL RIGHT ONTO OFF-RAMP   OR   PRESS [E] TO EXIT   ↗', 62, 292)
+  ctx.fillText('DRIVE IN RIGHTMOST EXIT LANE 4   OR   PRESS [E]   ↓', 62, 292)
 
   const tex = new THREE.CanvasTexture(canvas)
   tex.colorSpace = THREE.SRGBColorSpace

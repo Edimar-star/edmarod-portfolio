@@ -44,21 +44,6 @@ export const MODEL_PATHS = {
   tree_oak: '/models/nature/tree_oak.glb',
   rock_largeA: '/models/nature/rock_largeA.glb',
   rock_largeB: '/models/nature/rock_largeB.glb',
-
-  // Watercraft Kit (resolves /models/watercraft/Textures/colormap.png)
-  'ship-cargo-a': '/models/watercraft/ship-cargo-a.glb',
-  'boat-tug-a': '/models/watercraft/boat-tug-a.glb',
-  'boat-sail-a': '/models/watercraft/boat-sail-a.glb',
-  'boat-speed-a': '/models/watercraft/boat-speed-a.glb',
-  buoy: '/models/watercraft/buoy.glb',
-  'buoy-flag': '/models/watercraft/buoy-flag.glb',
-  'cargo-pile-a': '/models/watercraft/cargo-pile-a.glb',
-  'cargo-pile-b': '/models/watercraft/cargo-pile-b.glb',
-  gate: '/models/watercraft/gate.glb',
-
-  // Harbor structures from Pirate Kit (resolves /models/harbor/Textures/colormap.png)
-  'structure-platform-dock': '/models/harbor/structure-platform-dock.glb',
-  'tower-complete-large': '/models/harbor/tower-complete-large.glb',
 } as const
 
 export type ModelKey = keyof typeof MODEL_PATHS
