@@ -8,7 +8,7 @@ import { TIME_ORDER, TIME_PRESETS, type TimeOfDay } from './highway/environment'
 import { HighwayGame, type CrashSummary, type HighwayHudSnapshot } from './highway/HighwayGame'
 import { HIGHWAY_STOPS, type HighwayStop } from './highway/stops'
 import { fetchEcosystemTelemetry, type EcosystemTelemetry } from './services/status'
-import { renderClassicPortfolio } from './ui/classicPortfolio'
+import { renderAtsPrintCv, renderClassicPortfolio } from './ui/classicPortfolio'
 import {
   renderDrawer,
   type DrawerDisplayMode,
@@ -22,6 +22,7 @@ type SiteViewMode = 'game' | 'classic'
 const app = document.getElementById('app')!
 
 app.innerHTML = `
+  <article id="ats-cv-print" class="ats-cv-print" aria-hidden="true">${renderAtsPrintCv()}</article>
   <section id="classic-view" class="classic-view is-hidden-ui" aria-label="Professional Portfolio"></section>
 
   <div id="stage-wrap" class="stage-wrap">
@@ -920,6 +921,10 @@ btnRestoreDrawer.addEventListener('click', () => {
 
 drawerSheet.addEventListener('click', (e) => {
   const target = e.target as HTMLElement
+  if (target.closest('[data-print-cv]')) {
+    window.print()
+    return
+  }
   if (target.closest('[data-toggle-peek]')) {
     drawerPeekHidden = !drawerPeekHidden
     renderCurrentDrawer(false)

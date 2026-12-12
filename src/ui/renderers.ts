@@ -211,7 +211,8 @@ function renderAboutDrawer(options: DrawerRenderOptions): DrawerRenderResult {
       </p>
       <div class="btn-row" style="margin-top:14px;">
         <a class="btn btn-coral" href="mailto:${esc(PROFILE.email)}">Email Me ✉</a>
-        <a class="btn btn-ink" href="${esc(PROFILE.linkedin)}" target="_blank" rel="noopener noreferrer">LinkedIn ↗</a>
+        <button type="button" class="btn btn-ink" data-print-cv>📄 Print ATS CV</button>
+        <a class="btn btn-paper" href="${esc(PROFILE.linkedin)}" target="_blank" rel="noopener noreferrer">LinkedIn ↗</a>
         <a class="btn btn-paper" href="${esc(PROFILE.github)}" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
         <a class="btn btn-paper" href="${esc(PROFILE.docsUrl)}" target="_blank" rel="noopener noreferrer">Docs &amp; Build Log</a>
       </div>
