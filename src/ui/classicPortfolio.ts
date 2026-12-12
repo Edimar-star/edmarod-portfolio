@@ -49,7 +49,7 @@ export function renderClassicPortfolio(
           <a href="${esc(PROFILE.statusUrl)}" target="_blank" rel="noopener noreferrer">Status ↗</a>
         </nav>
         <div class="cl-nav-actions">
-          <button type="button" class="cl-nav-print" data-print-cv title="Print or save PDF resume">Print CV</button>
+          <button type="button" class="cl-nav-print" data-print-cv title="Export 1-page ATS PDF Resume">📄 PDF CV</button>
           <button type="button" class="cl-mode-cta" data-switch-mode="game">
             🎮 3D Mode
           </button>
@@ -75,6 +75,7 @@ export function renderClassicPortfolio(
 
             <div class="cl-actions">
               <a class="cl-btn cl-btn-primary" href="mailto:${esc(PROFILE.email)}">Get in Touch ✉</a>
+              <button type="button" class="cl-btn cl-btn-secondary" data-print-cv>📄 Export 1-Page ATS CV (PDF)</button>
               <a class="cl-btn cl-btn-secondary" href="${esc(PROFILE.linkedin)}" target="_blank" rel="noopener noreferrer">LinkedIn ↗</a>
               <a class="cl-btn cl-btn-secondary" href="${esc(PROFILE.github)}" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
               <a class="cl-btn cl-btn-secondary" href="${esc(PROFILE.docsUrl)}" target="_blank" rel="noopener noreferrer">Build Docs ↗</a>
@@ -321,5 +322,99 @@ export function renderClassicPortfolio(
         </div>
       </div>
     </footer>
+  `
+}
+
+/**
+ * Exact 1-page ATS-optimized LaTeX-style resume layout rendered exclusively for `@media print` / Save as PDF.
+ * Structured identically to Edilberto's LaTeX article CV (\documentclass[10pt,a4paper]{article}).
+ */
+export function renderAtsPrintCv(): string {
+  const ed = PROFILE.education
+  return `
+    <div class="ats-page">
+      <header class="ats-header">
+        <h1>${esc(PROFILE.fullName)}</h1>
+        <div class="ats-loc">${esc(PROFILE.location)}</div>
+        <div class="ats-links">
+          <a href="mailto:${esc(PROFILE.email)}">${esc(PROFILE.email)}</a>
+          <span>|</span>
+          <a href="${esc(PROFILE.linkedin)}">linkedin.com/in/edilberto-rodriguez</a>
+          <span>|</span>
+          <a href="${esc(PROFILE.github)}">github.com/Edimar-star</a>
+          <span>|</span>
+          <a href="https://edmarod.com">edmarod.com</a>
+        </div>
+      </header>
+
+      <section class="ats-section">
+        <h2>Professional Summary</h2>
+        <p class="ats-p">${esc(PROFILE.summary)}</p>
+      </section>
+
+      <section class="ats-section">
+        <h2>Professional Experience</h2>
+        ${PROFILE.experience
+          .map(
+            (job) => `
+          <div class="ats-job">
+            <div class="ats-row">
+              <strong>${esc(job.company)}</strong>
+              <span>${esc(job.location)}</span>
+            </div>
+            <div class="ats-row ats-subrow">
+              <em>${esc(job.role)}</em>
+              <em>${esc(job.period)}</em>
+            </div>
+            <ul class="ats-bullets">
+              ${job.highlights.map((h) => `<li>${esc(h)}</li>`).join('')}
+            </ul>
+          </div>`,
+          )
+          .join('')}
+      </section>
+
+      <section class="ats-section">
+        <h2>Education</h2>
+        <div class="ats-row">
+          <strong>${esc(ed.institution)}</strong>
+          <span>${esc(ed.location)}</span>
+        </div>
+        <div class="ats-row">
+          <span>${esc(ed.degree)}</span>
+          <span>${esc(ed.period)}</span>
+        </div>
+        <div class="ats-honors">${esc(ed.honors)}</div>
+      </section>
+
+      <section class="ats-section">
+        <h2>Technical Skills</h2>
+        <div class="ats-skills">
+          ${PROFILE.skills
+            .map(
+              (group) =>
+                `<p class="ats-skill-line"><strong>${esc(group.category)}:</strong> ${esc(group.items.join(', '))}</p>`,
+            )
+            .join('')}
+        </div>
+      </section>
+
+      <section class="ats-section">
+        <h2>Certifications</h2>
+        <div class="ats-certs">
+          ${PROFILE.certifications
+            .map(
+              (c) =>
+                `<p class="ats-cert-line">${esc(c.title)} — ${esc(c.issuer)} (${esc(c.year)})</p>`,
+            )
+            .join('')}
+        </div>
+      </section>
+
+      <section class="ats-section">
+        <h2>Languages</h2>
+        <p class="ats-p">${esc(PROFILE.languages.join(', '))}</p>
+      </section>
+    </div>
   `
 }
