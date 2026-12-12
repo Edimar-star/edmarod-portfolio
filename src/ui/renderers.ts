@@ -56,7 +56,19 @@ function renderModeSwitch(mode: DrawerDisplayMode): string {
       <button type="button" class="mode-btn ${mode === 'conveyor' ? 'is-active' : ''}" data-set-drawer-mode="conveyor">📦 Machine</button>
       <button type="button" class="mode-btn ${mode === 'full' ? 'is-active' : ''}" data-set-drawer-mode="full">📄 Full Sheet</button>
     </div>
-    <button type="button" class="drawer-peek" data-toggle-peek title="Hide panel to watch full-screen 3D unloading" aria-label="Peek 3D scene">👁️</button>
+  `
+}
+
+function renderHeaderActions(showPeek = true): string {
+  return `
+    <div class="drawer-head-btns">
+      ${
+        showPeek
+          ? `<button type="button" class="drawer-peek" data-toggle-peek title="Hide panel to watch full-screen 3D unloading" aria-label="Peek 3D scene">👁️</button>`
+          : ''
+      }
+      <button type="button" class="drawer-close" data-close-drawer aria-label="Close">✕</button>
+    </div>
   `
 }
 
@@ -96,8 +108,8 @@ function renderConveyorStage(packages: CargoPackage[], rawIndex: number): { html
       </div>
       <div class="conveyor-nav">
         <button type="button" class="btn btn-paper conveyor-nav-btn" data-pkg-step="-1">◀ Prev</button>
-        <span class="conveyor-hint">Click crate or press ◀ / ▶ to dispense</span>
-        <button type="button" class="btn btn-coral conveyor-nav-btn" data-pkg-step="1">Next Package ▶</button>
+        <span class="conveyor-hint">${activeIndex + 1} / ${count} · ◀ ▶</span>
+        <button type="button" class="btn btn-coral conveyor-nav-btn" data-pkg-step="1">Next ▶</button>
       </div>
     </div>
 
@@ -259,15 +271,13 @@ function renderAboutDrawer(options: DrawerRenderOptions): DrawerRenderResult {
 
   const headHtml = `
     <div class="drawer-head">
-      <div>
+      <div class="drawer-head-top">
         <div class="kicker">EXIT 01 · HQ · ABOUT ME</div>
-        <h2>${esc(PROFILE.fullName)}</h2>
-        <div class="meta-line">${esc(PROFILE.location)} · ${esc(PROFILE.languages.join(' · '))}</div>
+        ${renderHeaderActions(true)}
       </div>
-      <div class="drawer-head-actions">
-        ${renderModeSwitch(options.mode)}
-        <button type="button" class="drawer-close" data-close-drawer aria-label="Close">✕</button>
-      </div>
+      <h2>${esc(PROFILE.fullName)}</h2>
+      <div class="meta-line">${esc(PROFILE.location)} · ${esc(PROFILE.languages.join(' · '))}</div>
+      ${renderModeSwitch(options.mode)}
     </div>
   `
 
@@ -330,15 +340,13 @@ function renderExperienceDrawer(options: DrawerRenderOptions): DrawerRenderResul
 
   const headHtml = `
     <div class="drawer-head">
-      <div>
+      <div class="drawer-head-top">
         <div class="kicker">EXIT 02 · CAREER TIMELINE</div>
-        <h2>Professional Experience</h2>
-        <div class="meta-line">Enterprise ERP · Fintech Integrations · Cloud Data/ML · Web Marketplaces</div>
+        ${renderHeaderActions(true)}
       </div>
-      <div class="drawer-head-actions">
-        ${renderModeSwitch(options.mode)}
-        <button type="button" class="drawer-close" data-close-drawer aria-label="Close">✕</button>
-      </div>
+      <h2>Professional Experience</h2>
+      <div class="meta-line">Enterprise ERP · Fintech Integrations · Cloud Data/ML · Web Marketplaces</div>
+      ${renderModeSwitch(options.mode)}
     </div>
   `
 
@@ -418,15 +426,13 @@ function renderSkillsDrawer(options: DrawerRenderOptions): DrawerRenderResult {
 
   const headHtml = `
     <div class="drawer-head">
-      <div>
+      <div class="drawer-head-top">
         <div class="kicker">EXIT 03 · TECHNICAL STACK &amp; CREDENTIALS</div>
-        <h2>Skills, Cloud &amp; Education</h2>
-        <div class="meta-line">${esc(ed.institution)} · ${esc(PROFILE.languages.join(' · '))}</div>
+        ${renderHeaderActions(true)}
       </div>
-      <div class="drawer-head-actions">
-        ${renderModeSwitch(options.mode)}
-        <button type="button" class="drawer-close" data-close-drawer aria-label="Close">✕</button>
-      </div>
+      <h2>Skills, Cloud &amp; Education</h2>
+      <div class="meta-line">${esc(ed.institution)} · ${esc(PROFILE.languages.join(' · '))}</div>
+      ${renderModeSwitch(options.mode)}
     </div>
   `
 
@@ -451,12 +457,12 @@ function renderSkillsDrawer(options: DrawerRenderOptions): DrawerRenderResult {
 function renderAllProjectsDrawer(telemetry: EcosystemTelemetry | null): string {
   return `
     <div class="drawer-head">
-      <div>
+      <div class="drawer-head-top">
         <div class="kicker">CONTAINER TERMINAL · ${PROJECTS.length} LIVE PROJECT BAYS</div>
-        <h2>Projects Directory on edmarod.com</h2>
-        <div class="meta-line">Auto-Crane grabs &amp; unpacks any project container, or launch the live app directly</div>
+        ${renderHeaderActions(false)}
       </div>
-      <button type="button" class="drawer-close" data-close-drawer aria-label="Close">✕</button>
+      <h2>Projects Directory on edmarod.com</h2>
+      <div class="meta-line">Auto-Crane grabs &amp; unpacks any project container, or launch the live app directly</div>
     </div>
     <div class="drawer-body">
       ${PROJECTS.map((p) => {
@@ -607,15 +613,13 @@ function renderSingleProjectDrawer(
 
   const headHtml = `
     <div class="drawer-head">
-      <div>
+      <div class="drawer-head-top">
         <div class="kicker" style="color:${esc(project.accentHex)};">SCANNED CONTAINER · BAY ${esc(project.index)} · ${esc(project.phase)}</div>
-        <h2>${esc(project.name)}</h2>
-        <div class="meta-line" style="color:${color};font-weight:700;">● ${esc(label)} · ${esc(latency)} · ${esc(uptime)}</div>
+        ${renderHeaderActions(true)}
       </div>
-      <div class="drawer-head-actions">
-        ${renderModeSwitch(options.mode)}
-        <button type="button" class="drawer-close" data-close-drawer aria-label="Close">✕</button>
-      </div>
+      <h2>${esc(project.name)}</h2>
+      <div class="meta-line" style="color:${color};font-weight:700;">● ${esc(label)} · ${esc(latency)} · ${esc(uptime)}</div>
+      ${renderModeSwitch(options.mode)}
     </div>
   `
 
