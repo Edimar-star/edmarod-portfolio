@@ -203,11 +203,10 @@ app.innerHTML = `
         </div>
 
         <div class="hud-panel key-hints">
-          <span><span class="key-cap">A</span>/<span class="key-cap">D</span> 4 Lanes</span>
-          <span><span class="key-cap">SPACE</span> Turbo</span>
+          <span><span class="key-cap">DRAG</span>/<span class="key-cap">A·D</span> Steer</span>
+          <span><span class="key-cap">HOLD</span> Brake</span>
+          <span><span class="key-cap">2×HOLD</span>/<span class="key-cap">SPACE</span> Turbo</span>
           <span><span class="key-cap">H</span> Horn</span>
-          <span><span class="key-cap">L</span> Lights</span>
-          <span><span class="key-cap">T</span> Sky</span>
           <span><span class="key-cap">E</span> Exit</span>
         </div>
 
@@ -237,9 +236,8 @@ app.innerHTML = `
         </div>
 
         <div class="hud-panel key-hints">
-          <span><span class="key-cap">W</span>/<span class="key-cap">S</span> Bridge</span>
-          <span><span class="key-cap">A</span>/<span class="key-cap">D</span> Trolley</span>
-          <span><span class="key-cap">SPACE</span> Grab / Drop</span>
+          <span><span class="key-cap">DRAG</span>/<span class="key-cap">WASD</span> Move Crane</span>
+          <span><span class="key-cap">CLICK</span>/<span class="key-cap">SPACE</span> Grab &amp; Drop</span>
           <span><span class="key-cap">T</span> Sky</span>
         </div>
 
