@@ -331,6 +331,7 @@ let telemetry: EcosystemTelemetry | null = null
 let siteMode: SiteViewMode = 'game'
 let classicCategory = 'all'
 let worldsReady = false
+let bootPromise: Promise<void> | null = null
 let activeWorld: ActiveWorld = 'highway'
 let timeIndex = 0
 let highwayGame!: HighwayGame
@@ -348,7 +349,9 @@ let selectedCategory = 'all'
 let craneInspectedSlugs: string[] = []
 const drawerHistory: DrawerView[] = []
 
-window.addEventListener('pointerdown', () => sharedAudio.unlock(), { once: true })
+window.addEventListener('pointerdown', () => {
+  if (siteMode === 'game') sharedAudio.unlock()
+})
 document.addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest('button')
   if (btn) btn.blur()
@@ -380,6 +383,7 @@ function setSiteMode(mode: SiteViewMode): void {
     classicView.innerHTML = renderClassicPortfolio(telemetry, classicCategory)
     classicView.classList.remove('is-hidden-ui')
     stageWrap.classList.add('is-hidden-ui')
+    sharedAudio.suspendAll()
     if (worldsReady) {
       highwayGame.setPaused(true)
       craneYard.setPaused(true)
@@ -390,6 +394,9 @@ function setSiteMode(mode: SiteViewMode): void {
     if (worldsReady) {
       highwayGame.setPaused(activeWorld !== 'highway')
       craneYard.setPaused(activeWorld !== 'crane')
+      sharedAudio.resumeIfEnabled()
+    } else {
+      void ensure3DInitialized()
     }
   }
 }
@@ -403,15 +410,16 @@ classicView.addEventListener('click', (e) => {
     setSiteMode('game')
     return
   }
+  if (target.closest('[data-print-cv]')) {
+    window.print()
+    return
+  }
   const catAttr = target.closest<HTMLElement>('[data-classic-cat]')?.dataset.classicCat
   if (catAttr) {
     classicCategory = catAttr
     classicView.innerHTML = renderClassicPortfolio(telemetry, classicCategory)
   }
 })
-
-// Apply initial mode immediately (so ?mode=classic or returning classic users see it with zero wait!)
-setSiteMode(detectInitialSiteMode())
 
 function showToast(text: string, tone: 'gold' | 'emerald' | 'coral' = 'gold'): void {
   const el = document.createElement('div')
@@ -660,7 +668,14 @@ function closeDrawer(): void {
   }
 }
 
-async function bootstrapApp(): Promise<void> {
+function ensure3DInitialized(): Promise<void> {
+  if (!bootPromise) {
+    bootPromise = bootstrap3DWorlds()
+  }
+  return bootPromise
+}
+
+async function bootstrap3DWorlds(): Promise<void> {
   const assets = new AssetLibrary()
   await assets.loadAll((ratio) => {
     const pct = Math.round(ratio * 100)
@@ -760,26 +775,18 @@ async function bootstrapApp(): Promise<void> {
 
   worldsReady = true
   loader.classList.add('is-hidden')
+  if (telemetry) {
+    highwayGame.applyTelemetry(telemetry)
+    craneYard.applyTelemetry(telemetry)
+  }
   if (siteMode === 'classic') {
     highwayGame.setPaused(true)
     craneYard.setPaused(true)
   } else {
+    highwayGame.setPaused(activeWorld !== 'highway')
+    craneYard.setPaused(activeWorld !== 'crane')
     showToast('4-LANE HIGHWAY READY! STAY IN LANE 4 TO ENTER ANY EXIT', 'gold')
   }
-
-  void fetchEcosystemTelemetry().then((data) => {
-    if (!data) return
-    telemetry = data
-    highwayGame.applyTelemetry(data)
-    craneYard.applyTelemetry(data)
-    const count = Object.keys(data.services).length
-    const ok = Object.values(data.services).filter((s) => s.status === 'operational').length
-    statusText.textContent = `${ok}/${count} systems operational`
-    statusDot.style.background = ok === count ? '#22c55e' : '#f59e0b'
-    if (siteMode === 'classic') {
-      classicView.innerHTML = renderClassicPortfolio(telemetry, classicCategory)
-    }
-  })
 }
 
 highwayRouteBar.addEventListener('click', (e) => {
@@ -1055,4 +1062,23 @@ document.getElementById('ctouch-grab')!.addEventListener('pointerdown', (e) => {
   craneYard?.triggerGrabOrDrop()
 })
 
-void bootstrapApp()
+// Fetch lightweight live telemetry immediately for both Classic and 3D modes
+void fetchEcosystemTelemetry().then((data) => {
+  if (!data) return
+  telemetry = data
+  const count = Object.keys(data.services).length
+  const ok = Object.values(data.services).filter((s) => s.status === 'operational').length
+  statusText.textContent = `${ok}/${count} systems operational`
+  statusDot.style.background = ok === count ? '#22c55e' : '#f59e0b'
+  if (worldsReady) {
+    highwayGame.applyTelemetry(data)
+    craneYard.applyTelemetry(data)
+  }
+  if (siteMode === 'classic') {
+    classicView.innerHTML = renderClassicPortfolio(telemetry, classicCategory)
+  }
+})
+
+// Boot directly into saved/requested mode:
+// If Classic Mode is active, ZERO 3D models are downloaded and ZERO WebGL renderers are created!
+setSiteMode(detectInitialSiteMode())

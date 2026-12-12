@@ -375,6 +375,26 @@ export class AudioFX {
     return this.audioUnlocked
   }
 
+  suspendAll(): void {
+    this.updateEngine(0, false, false)
+    if (this.bgAudio && !this.bgAudio.paused) {
+      this.bgAudio.pause()
+    }
+    if (this.ctx && this.ctx.state === 'running') {
+      void this.ctx.suspend().catch(() => {})
+    }
+  }
+
+  resumeIfEnabled(): void {
+    if (!this.audioUnlocked) return
+    if (this.ctx && this.ctx.state === 'suspended') {
+      void this.ctx.resume().catch(() => {})
+    }
+    if (this.musicEnabled && this.bgAudio && this.bgAudio.paused) {
+      void this.bgAudio.play().catch(() => {})
+    }
+  }
+
   dispose(): void {
     try {
       this.bgAudio?.pause()

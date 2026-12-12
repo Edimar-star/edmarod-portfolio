@@ -31,13 +31,14 @@ export function renderClassicPortfolio(
   ]
 
   const ed = PROFILE.education
+  const currentJob = PROFILE.experience[0]
 
   return `
     <header class="cl-nav">
       <div class="cl-container cl-nav-inner">
         <a href="#cl-top" class="cl-brand">
           <span class="cl-brand-badge">ER</span>
-          <span>edmarod<span>.com</span></span>
+          <span>Edilberto <span>Rodríguez</span></span>
         </a>
         <nav class="cl-nav-links" aria-label="Classic portfolio navigation">
           <a href="#cl-projects">Projects</a>
@@ -47,34 +48,74 @@ export function renderClassicPortfolio(
           <a href="${esc(PROFILE.docsUrl)}" target="_blank" rel="noopener noreferrer">Docs ↗</a>
           <a href="${esc(PROFILE.statusUrl)}" target="_blank" rel="noopener noreferrer">Status ↗</a>
         </nav>
-        <button type="button" class="cl-mode-cta" data-switch-mode="game">
-          🎮 3D Game Mode
-        </button>
+        <div class="cl-nav-actions">
+          <button type="button" class="cl-nav-print" data-print-cv title="Print or save PDF resume">Print CV</button>
+          <button type="button" class="cl-mode-cta" data-switch-mode="game">
+            🎮 3D Mode
+          </button>
+        </div>
       </div>
     </header>
 
     <main id="cl-top" class="cl-main">
-      <!-- HERO -->
+      <!-- ASYMMETRIC EXECUTIVE HERO -->
       <section class="cl-hero">
-        <div class="cl-container">
-          <div class="cl-status-pill">
-            <span class="cl-dot" style="background:${allOk ? '#22c55e' : '#f59e0b'};box-shadow:0 0 8px ${allOk ? '#22c55e' : '#f59e0b'};"></span>
-            <span>${esc(statusSummary)}</span>
-            <span class="cl-sep">·</span>
-            <span>${esc(PROFILE.location)}</span>
+        <div class="cl-container cl-hero-grid">
+          <div class="cl-hero-copy">
+            <div class="cl-status-pill">
+              <span class="cl-dot" style="background:${allOk ? '#059669' : '#d97706'};"></span>
+              <span>${esc(statusSummary)}</span>
+              <span class="cl-sep">·</span>
+              <span>${esc(PROFILE.location)}</span>
+            </div>
+
+            <h1 class="cl-title">${esc(PROFILE.fullName)}</h1>
+            <p class="cl-headline">${esc(PROFILE.headline)}</p>
+            <p class="cl-summary">${esc(PROFILE.summary)}</p>
+
+            <div class="cl-actions">
+              <a class="cl-btn cl-btn-primary" href="mailto:${esc(PROFILE.email)}">Get in Touch ✉</a>
+              <a class="cl-btn cl-btn-secondary" href="${esc(PROFILE.linkedin)}" target="_blank" rel="noopener noreferrer">LinkedIn ↗</a>
+              <a class="cl-btn cl-btn-secondary" href="${esc(PROFILE.github)}" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+              <a class="cl-btn cl-btn-secondary" href="${esc(PROFILE.docsUrl)}" target="_blank" rel="noopener noreferrer">Build Docs ↗</a>
+            </div>
           </div>
 
-          <h1 class="cl-title">${esc(PROFILE.fullName)}</h1>
-          <p class="cl-headline">${esc(PROFILE.headline)}</p>
-          <p class="cl-summary">${esc(PROFILE.summary)}</p>
+          <aside class="cl-snapshot" aria-label="Executive profile snapshot">
+            <div class="cl-snapshot-head">
+              <span class="cl-kicker">EXECUTIVE SNAPSHOT</span>
+              <span class="cl-eco-tag">Zero-GPU Mode</span>
+            </div>
 
-          <div class="cl-actions">
-            <a class="cl-btn cl-btn-primary" href="mailto:${esc(PROFILE.email)}">Email Me ✉</a>
-            <a class="cl-btn cl-btn-secondary" href="${esc(PROFILE.linkedin)}" target="_blank" rel="noopener noreferrer">LinkedIn ↗</a>
-            <a class="cl-btn cl-btn-secondary" href="${esc(PROFILE.github)}" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
-            <a class="cl-btn cl-btn-secondary" href="${esc(PROFILE.docsUrl)}" target="_blank" rel="noopener noreferrer">Docs &amp; Build Log ↗</a>
-            <button type="button" class="cl-btn cl-btn-game" data-switch-mode="game">🎮 Explore in 3D Interactive Mode</button>
-          </div>
+            <dl class="cl-fact-list">
+              <div class="cl-fact">
+                <dt>Current Role</dt>
+                <dd><strong>${esc(currentJob.role)}</strong> · ${esc(currentJob.company)}</dd>
+              </div>
+              <div class="cl-fact">
+                <dt>Core Focus</dt>
+                <dd>Backend APIs, Enterprise ERP, Fintech Integrations &amp; AWS Data/ML</dd>
+              </div>
+              <div class="cl-fact">
+                <dt>Production Ecosystem</dt>
+                <dd><strong>${PROJECTS.length} live platforms</strong> under <code>edmarod.com</code></dd>
+              </div>
+              <div class="cl-fact">
+                <dt>Education &amp; Honors</dt>
+                <dd>${esc(ed.degree)} · ${esc(ed.institution)} <em>(${esc(PROFILE.languages.join(', '))})</em></dd>
+              </div>
+            </dl>
+
+            <div class="cl-3d-promo">
+              <div>
+                <strong>Interactive 3D Edition</strong>
+                <span>Drive a semi-truck &amp; operate a gantry crane to inspect each project.</span>
+              </div>
+              <button type="button" class="cl-btn cl-btn-accent cl-btn-sm" data-switch-mode="game">
+                Launch 3D →
+              </button>
+            </div>
+          </aside>
         </div>
       </section>
 
@@ -84,7 +125,7 @@ export function renderClassicPortfolio(
           <div class="cl-section-head">
             <div>
               <div class="cl-kicker">PRODUCTION ECOSYSTEM · EDMAROD.COM</div>
-              <h2>Live Projects &amp; Architecture</h2>
+              <h2>Selected Production Projects</h2>
             </div>
             <div class="cl-filter-row" role="group" aria-label="Filter projects">
               ${categories
@@ -158,8 +199,8 @@ export function renderClassicPortfolio(
         </div>
       </section>
 
-      <!-- EXPERIENCE -->
-      <section id="cl-experience" class="cl-section">
+      <!-- EXPERIENCE (2-COLUMN EDITORIAL MONOGRAPH LAYOUT) -->
+      <section id="cl-experience" class="cl-section cl-section-alt">
         <div class="cl-container">
           <div class="cl-section-head">
             <div>
@@ -173,16 +214,19 @@ export function renderClassicPortfolio(
               .map(
                 (job) => `
               <article class="cl-exp-card" style="--exp-accent:${esc(job.accent)};">
-                <div class="cl-exp-meta">
+                <div class="cl-exp-aside">
                   <span class="cl-exp-period">${esc(job.period)}</span>
+                  <strong class="cl-exp-company">${esc(job.company)}</strong>
                   <span class="cl-exp-loc">${esc(job.location)}</span>
                 </div>
-                <h3>${esc(job.company)} — <span>${esc(job.role)}</span></h3>
-                <ul class="cl-exp-list">
-                  ${job.highlights.map((h) => `<li>${esc(h)}</li>`).join('')}
-                </ul>
-                <div class="cl-chips">
-                  ${job.stack.map((s) => `<span class="cl-chip">${esc(s)}</span>`).join('')}
+                <div class="cl-exp-main">
+                  <h3>${esc(job.role)}</h3>
+                  <ul class="cl-exp-list">
+                    ${job.highlights.map((h) => `<li>${esc(h)}</li>`).join('')}
+                  </ul>
+                  <div class="cl-chips">
+                    ${job.stack.map((s) => `<span class="cl-chip">${esc(s)}</span>`).join('')}
+                  </div>
                 </div>
               </article>`,
               )
@@ -196,7 +240,7 @@ export function renderClassicPortfolio(
         <div class="cl-container">
           <div class="cl-section-head">
             <div>
-              <div class="cl-kicker">TECHNICAL STACK</div>
+              <div class="cl-kicker">TECHNICAL CAPABILITIES</div>
               <h2>Skills &amp; Technologies</h2>
             </div>
           </div>
@@ -206,7 +250,10 @@ export function renderClassicPortfolio(
               .map(
                 (group) => `
               <div class="cl-skill-card" style="--card-accent:${esc(group.accent)};">
-                <div class="cl-kicker" style="color:${esc(group.accent)};margin-bottom:8px;">${esc(group.category)}</div>
+                <div class="cl-skill-head">
+                  <span class="cl-skill-dot" style="background:${esc(group.accent)};"></span>
+                  <span class="cl-skill-cat">${esc(group.category)}</span>
+                </div>
                 <div class="cl-chips">
                   ${group.items.map((item) => `<span class="cl-chip">${esc(item)}</span>`).join('')}
                 </div>
@@ -218,7 +265,7 @@ export function renderClassicPortfolio(
       </section>
 
       <!-- EDUCATION & CERTS -->
-      <section id="cl-education" class="cl-section">
+      <section id="cl-education" class="cl-section cl-section-alt">
         <div class="cl-container">
           <div class="cl-section-head">
             <div>
@@ -228,21 +275,27 @@ export function renderClassicPortfolio(
           </div>
 
           <div class="cl-edu-grid">
-            <div class="cl-skill-card" style="--card-accent:#f59e0b;">
-              <div class="cl-kicker" style="color:#f59e0b;">UNIVERSITY</div>
-              <h3 style="margin:4px 0 6px;">${esc(ed.institution)}</h3>
-              <p class="cl-card-tagline" style="margin:0 0 10px;">
+            <div class="cl-skill-card">
+              <div class="cl-skill-head">
+                <span class="cl-skill-dot" style="background:#d97706;"></span>
+                <span class="cl-skill-cat">University</span>
+              </div>
+              <h3 class="cl-edu-title">${esc(ed.institution)}</h3>
+              <p class="cl-card-tagline" style="margin:0 0 12px;">
                 ${esc(ed.degree)} · ${esc(ed.period)} · ${esc(ed.location)}
               </p>
               <div class="cl-chips">
-                <span class="cl-chip cl-chip-gold">★ ${esc(ed.honors)}</span>
+                <span class="cl-chip cl-chip-honors">★ ${esc(ed.honors)}</span>
                 ${PROFILE.languages.map((lang) => `<span class="cl-chip">${esc(lang)}</span>`).join('')}
               </div>
             </div>
 
-            <div class="cl-skill-card" style="--card-accent:#10b981;">
-              <div class="cl-kicker" style="color:#10b981;">CERTIFICATIONS</div>
-              <ul class="cl-exp-list" style="margin-top:8px;">
+            <div class="cl-skill-card">
+              <div class="cl-skill-head">
+                <span class="cl-skill-dot" style="background:#059669;"></span>
+                <span class="cl-skill-cat">Certifications</span>
+              </div>
+              <ul class="cl-exp-list" style="margin:8px 0 0;">
                 ${PROFILE.certifications
                   .map((c) => `<li><strong>${esc(c.title)}</strong> — ${esc(c.issuer)} (${esc(c.year)})</li>`)
                   .join('')}
@@ -264,7 +317,7 @@ export function renderClassicPortfolio(
           <a href="mailto:${esc(PROFILE.email)}">${esc(PROFILE.email)}</a>
           <a href="${esc(PROFILE.linkedin)}" target="_blank" rel="noopener noreferrer">LinkedIn</a>
           <a href="${esc(PROFILE.github)}" target="_blank" rel="noopener noreferrer">GitHub</a>
-          <button type="button" class="cl-link-btn" data-switch-mode="game">🎮 Switch to 3D Game</button>
+          <button type="button" class="cl-link-btn" data-switch-mode="game">🎮 Interactive 3D Mode</button>
         </div>
       </div>
     </footer>

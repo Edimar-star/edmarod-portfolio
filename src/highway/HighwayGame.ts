@@ -759,10 +759,17 @@ export class HighwayGame {
   setPaused(paused: boolean): void {
     this.paused = paused
     if (paused) {
+      if (this.rafId) {
+        cancelAnimationFrame(this.rafId)
+        this.rafId = 0
+      }
       this.audio.updateEngine(0, false, false)
     } else {
       this.lastTime = performance.now()
       this.onResize()
+      if (!this.rafId && !this.disposed) {
+        this.rafId = requestAnimationFrame(this.tick)
+      }
     }
   }
 
@@ -1020,9 +1027,11 @@ export class HighwayGame {
   }
 
   private tick = (now: number): void => {
-    if (this.disposed) return
+    if (this.disposed || this.paused) {
+      this.rafId = 0
+      return
+    }
     this.rafId = requestAnimationFrame(this.tick)
-    if (this.paused) return
     if (this.userPaused) {
       this.lastTime = now
       this.audio.updateEngine(0, false, false)
