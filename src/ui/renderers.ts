@@ -183,17 +183,16 @@ export function renderDrawer(
     nextBtn = `<button type="button" class="btn btn-coral" data-deliver-project="${esc(footer.nextProjectSlug)}">${esc(footer.nextActionLabel)}</button>`
   }
 
-  const prevBtn = footer.canGoBackSection
-    ? `<button type="button" class="btn btn-paper" data-drawer-back>← Back</button>`
-    : ''
+  // Place ← Back cleanly inside the drawer content body (never crowding the footer!)
+  if (footer.canGoBackSection) {
+    const inlineBack = `<button type="button" class="drawer-back-inline" data-drawer-back>← Back to previous section</button>`
+    content = content.replace('<div class="drawer-body">', `<div class="drawer-body">${inlineBack}`)
+  }
 
   const html = `
     ${content}
     <div class="drawer-foot">
-      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-        ${prevBtn}
-        <button type="button" class="btn btn-ink" data-close-drawer>${esc(footer.backLabel)}</button>
-      </div>
+      <button type="button" class="btn btn-ink" data-close-drawer>${esc(footer.backLabel)}</button>
       ${nextBtn}
     </div>
   `

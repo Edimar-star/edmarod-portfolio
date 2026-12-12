@@ -653,6 +653,161 @@ export class CraneYardWorld {
     const solar = this.assets.clone('solar-panel-landscape-group', { targetHeight: 4.2 })
     solar.position.set(27, 0, yardBackZ - 5)
     this.scene.add(solar)
+
+    // ==================== RICH NORTH TERMINAL SKYLINE & CARIBBEAN HARBOR BACKDROP ====================
+    const yardNorthZ = yardCenterZ - yardLen / 2
+
+    // 1. Heavy Steel Rail End-Bumpers at the north ends of both crane rails
+    const bumperMat = new THREE.MeshStandardMaterial({ color: '#f59e0b', roughness: 0.45, metalness: 0.35 })
+    const bumperDark = new THREE.MeshStandardMaterial({ color: '#1f1b2b', roughness: 0.55 })
+    for (const rx of [-RAIL_X, RAIL_X]) {
+      const stopBase = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.35, 1.6), bumperDark)
+      stopBase.position.set(rx, 0.72, yardNorthZ + 1.4)
+      stopBase.castShadow = true
+      this.scene.add(stopBase)
+
+      const stopCap = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.4, 0.45), bumperMat)
+      stopCap.position.set(rx, 1.2, yardNorthZ + 2.15)
+      this.scene.add(stopCap)
+    }
+
+    // 2. Concrete Quay Wall + Backlit Terminal Arch Signboard framing the north edge
+    const northFence = new THREE.Mesh(
+      new THREE.BoxGeometry(46, 0.95, 0.7),
+      new THREE.MeshStandardMaterial({ color: '#474152', roughness: 0.8 }),
+    )
+    northFence.position.set(0, 0.45, yardNorthZ - 0.6)
+    northFence.castShadow = true
+    this.scene.add(northFence)
+
+    const gateArchMat = new THREE.MeshStandardMaterial({ color: '#272334', roughness: 0.45, metalness: 0.5 })
+    for (const gx of [-11.5, 11.5]) {
+      const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.65, 8.2, 0.65), gateArchMat)
+      pillar.position.set(gx, 4.1, yardNorthZ - 2.2)
+      pillar.castShadow = true
+      this.scene.add(pillar)
+    }
+    const signTex = createIntakeSignTexture('EDMAROD CLOUD TERMINAL · BARRANQUILLA', '#f59e0b')
+    const northSign = new THREE.Mesh(
+      new THREE.BoxGeometry(23.8, 3.2, 0.35),
+      [
+        gateArchMat,
+        gateArchMat,
+        gateArchMat,
+        gateArchMat,
+        new THREE.MeshStandardMaterial({
+          map: signTex,
+          emissive: '#ffffff',
+          emissiveMap: signTex,
+          emissiveIntensity: 0.62,
+          roughness: 0.3,
+        }),
+        gateArchMat,
+      ],
+    )
+    northSign.position.set(0, 7.2, yardNorthZ - 2.2)
+    northSign.castShadow = true
+    this.scene.add(northSign)
+
+    // 3. Double-Stacked Reserve Container Walls behind the north quay
+    const reserveVariants: ('shipping-container-a' | 'shipping-container-b' | 'shipping-container-c')[] = [
+      'shipping-container-a',
+      'shipping-container-b',
+      'shipping-container-c',
+    ]
+    const reserveColors = ['#ef5b3c', '#0ea5e9', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899']
+    const stackXs = [-16.5, -9.5, 9.5, 16.5]
+    stackXs.forEach((sx, idx) => {
+      const bottomC = this.assets.clone(reserveVariants[idx % 3], {
+        targetLength: 6.0,
+        tintHex: reserveColors[idx % reserveColors.length],
+        tintStrength: 0.55,
+      })
+      bottomC.position.set(sx, 0, yardNorthZ - 7.8)
+      bottomC.rotation.y = Math.PI / 2
+      this.scene.add(bottomC)
+
+      const topC = this.assets.clone(reserveVariants[(idx + 1) % 3], {
+        targetLength: 6.0,
+        tintHex: reserveColors[(idx + 2) % reserveColors.length],
+        tintStrength: 0.55,
+      })
+      topC.position.set(sx, 2.38, yardNorthZ - 7.8)
+      topC.rotation.y = Math.PI / 2
+      this.scene.add(topC)
+    })
+
+    // 4. North Port HQ Warehouses, Solar Farms, Power Pylons & Coastal Palms
+    const northBldgs: { key: ModelKey; x: number; z: number; h: number }[] = [
+      { key: 'building-j', x: 0, z: yardNorthZ - 14.5, h: 10.2 },
+      { key: 'building-h', x: -19, z: yardNorthZ - 16.0, h: 8.4 },
+      { key: 'building-o', x: 19, z: yardNorthZ - 16.0, h: 8.8 },
+      { key: 'building-s', x: -34, z: yardNorthZ - 12.0, h: 7.4 },
+      { key: 'building-d', x: 34, z: yardNorthZ - 12.0, h: 7.2 },
+    ]
+    for (const nb of northBldgs) {
+      const m = this.assets.clone(nb.key, { targetHeight: nb.h })
+      m.position.set(nb.x, 0, nb.z)
+      this.scene.add(m)
+    }
+
+    for (const px of [-28, 0, 28]) {
+      const pylon = this.assets.clone('electricity-pole-wide', { targetHeight: 15.5 })
+      pylon.position.set(px, 0, yardNorthZ - 24)
+      this.scene.add(pylon)
+    }
+
+    for (const sx of [-11, 11]) {
+      const northSolar = this.assets.clone('solar-panel-landscape-group', { targetHeight: 3.6 })
+      northSolar.position.set(sx, 0, yardNorthZ - 21)
+      this.scene.add(northSolar)
+    }
+
+    for (let p = 0; p < 7; p++) {
+      const px = -36 + p * 12
+      const palm = this.assets.clone(palmKeys[p % palmKeys.length], { targetHeight: 9.6 + (p % 2) * 1.8 })
+      palm.position.set(px, 0, yardNorthZ - 26 - (p % 2) * 3)
+      palm.rotation.y = p * 1.1
+      this.scene.add(palm)
+    }
+
+    // 5. Sparkling Caribbean Harbor Water + Sculpted Coastal Mountain Ridge on the distant horizon!
+    const harborSea = new THREE.Mesh(
+      new THREE.PlaneGeometry(520, 180),
+      new THREE.MeshStandardMaterial({
+        color: '#2c5875',
+        roughness: 0.25,
+        metalness: 0.45,
+      }),
+    )
+    harborSea.rotation.x = -Math.PI / 2
+    harborSea.position.set(0, -0.05, yardNorthZ - 122)
+    this.scene.add(harborSea)
+
+    const ridgeMat = new THREE.MeshStandardMaterial({ color: '#6b3e47', roughness: 0.94, flatShading: true })
+    for (let r = 0; r < 9; r++) {
+      const peakH = 14 + (r % 3) * 9 + (r % 2) * 5
+      const peakR = 16 + (r % 3) * 6
+      const peak = new THREE.Mesh(new THREE.ConeGeometry(peakR, peakH, 5), ridgeMat)
+      peak.position.set(-120 + r * 30, peakH * 0.42, yardNorthZ - 140 - (r % 2) * 18)
+      peak.rotation.y = r * 0.8
+      this.scene.add(peak)
+    }
+
+    // 6. North quay patrolling crew member
+    const northPatrol = new WorkerRig({
+      role: 'walker',
+      vestColor: '#f97316',
+      helmetColor: '#facc15',
+      waypoints: [
+        [-12, yardNorthZ + 2.6],
+        [12, yardNorthZ + 2.6],
+      ],
+      walkSpeed: 1.55,
+      phaseOffset: 2.1,
+    })
+    this.scene.add(northPatrol.group)
+    this.workers.push(northPatrol)
   }
 
   /**

@@ -8,6 +8,7 @@ import { TIME_ORDER, TIME_PRESETS, type TimeOfDay } from './highway/environment'
 import { HighwayGame, type CrashSummary, type HighwayHudSnapshot } from './highway/HighwayGame'
 import { HIGHWAY_STOPS, type HighwayStop } from './highway/stops'
 import { fetchEcosystemTelemetry, type EcosystemTelemetry } from './services/status'
+import { renderClassicPortfolio } from './ui/classicPortfolio'
 import {
   renderDrawer,
   type DrawerDisplayMode,
@@ -16,11 +17,14 @@ import {
 } from './ui/renderers'
 
 type ActiveWorld = 'highway' | 'crane'
+type SiteViewMode = 'game' | 'classic'
 
 const app = document.getElementById('app')!
 
 app.innerHTML = `
-  <div class="stage-wrap">
+  <section id="classic-view" class="classic-view is-hidden-ui" aria-label="Professional Portfolio"></section>
+
+  <div id="stage-wrap" class="stage-wrap">
     <div id="highway-mount" class="canvas-mount"></div>
     <div id="crane-mount" class="canvas-mount is-hidden-world"></div>
 
@@ -34,6 +38,9 @@ app.innerHTML = `
         <div id="loader-fill" class="loader-bar-fill"></div>
       </div>
       <div id="loader-pct" class="loader-pct">0%</div>
+      <button type="button" id="btn-loader-classic" class="loader-classic-btn">
+        💼 Prefer Simple Professional View? Open Classic Portfolio →
+      </button>
     </div>
 
     <div id="world-fade" class="world-fade"></div>
@@ -95,6 +102,7 @@ app.innerHTML = `
             <button type="button" class="hud-btn" id="btn-cv">CV</button>
             <button type="button" class="hud-btn" id="btn-manifest">Projects (${PROJECTS.length})</button>
           </div>
+          <button type="button" class="hud-btn is-classic-switch" id="btn-classic-mode" title="Switch to clean Classic Professional Portfolio">💼 Classic</button>
         </div>
 
         <!-- WORLD 1: Compact 4-Stop Highway Route Bar -->
@@ -258,6 +266,8 @@ app.innerHTML = `
 `
 
 // DOM references
+const classicView = document.getElementById('classic-view')!
+const stageWrap = document.getElementById('stage-wrap')!
 const highwayMount = document.getElementById('highway-mount')!
 const craneMount = document.getElementById('crane-mount')!
 const loader = document.getElementById('loader')!
@@ -318,6 +328,9 @@ const btnRestoreDrawer = document.getElementById('btn-restore-drawer')!
 
 const sharedAudio = new AudioFX()
 let telemetry: EcosystemTelemetry | null = null
+let siteMode: SiteViewMode = 'game'
+let classicCategory = 'all'
+let worldsReady = false
 let activeWorld: ActiveWorld = 'highway'
 let timeIndex = 0
 let highwayGame!: HighwayGame
@@ -340,6 +353,65 @@ document.addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest('button')
   if (btn) btn.blur()
 })
+
+function detectInitialSiteMode(): SiteViewMode {
+  try {
+    const param = new URLSearchParams(window.location.search).get('mode')
+    if (param === 'classic' || param === 'game') return param
+    const stored = window.localStorage.getItem('edmarod_view_mode')
+    if (stored === 'classic' || stored === 'game') return stored
+  } catch {
+    // ignore storage/URL errors
+  }
+  return 'game'
+}
+
+function setSiteMode(mode: SiteViewMode): void {
+  siteMode = mode
+  try {
+    window.localStorage.setItem('edmarod_view_mode', mode)
+  } catch {
+    // ignore storage errors
+  }
+
+  const isClassic = mode === 'classic'
+  if (isClassic) {
+    closeAllDropdowns()
+    classicView.innerHTML = renderClassicPortfolio(telemetry, classicCategory)
+    classicView.classList.remove('is-hidden-ui')
+    stageWrap.classList.add('is-hidden-ui')
+    if (worldsReady) {
+      highwayGame.setPaused(true)
+      craneYard.setPaused(true)
+    }
+  } else {
+    classicView.classList.add('is-hidden-ui')
+    stageWrap.classList.remove('is-hidden-ui')
+    if (worldsReady) {
+      highwayGame.setPaused(activeWorld !== 'highway')
+      craneYard.setPaused(activeWorld !== 'crane')
+    }
+  }
+}
+
+document.getElementById('btn-classic-mode')!.addEventListener('click', () => setSiteMode('classic'))
+document.getElementById('btn-loader-classic')!.addEventListener('click', () => setSiteMode('classic'))
+
+classicView.addEventListener('click', (e) => {
+  const target = e.target as HTMLElement
+  if (target.closest('[data-switch-mode="game"]')) {
+    setSiteMode('game')
+    return
+  }
+  const catAttr = target.closest<HTMLElement>('[data-classic-cat]')?.dataset.classicCat
+  if (catAttr) {
+    classicCategory = catAttr
+    classicView.innerHTML = renderClassicPortfolio(telemetry, classicCategory)
+  }
+})
+
+// Apply initial mode immediately (so ?mode=classic or returning classic users see it with zero wait!)
+setSiteMode(detectInitialSiteMode())
 
 function showToast(text: string, tone: 'gold' | 'emerald' | 'coral' = 'gold'): void {
   const el = document.createElement('div')
@@ -686,8 +758,14 @@ async function bootstrapApp(): Promise<void> {
     },
   })
 
+  worldsReady = true
   loader.classList.add('is-hidden')
-  showToast('4-LANE HIGHWAY READY! STAY IN LANE 4 TO ENTER ANY EXIT', 'gold')
+  if (siteMode === 'classic') {
+    highwayGame.setPaused(true)
+    craneYard.setPaused(true)
+  } else {
+    showToast('4-LANE HIGHWAY READY! STAY IN LANE 4 TO ENTER ANY EXIT', 'gold')
+  }
 
   void fetchEcosystemTelemetry().then((data) => {
     if (!data) return
@@ -698,6 +776,9 @@ async function bootstrapApp(): Promise<void> {
     const ok = Object.values(data.services).filter((s) => s.status === 'operational').length
     statusText.textContent = `${ok}/${count} systems operational`
     statusDot.style.background = ok === count ? '#22c55e' : '#f59e0b'
+    if (siteMode === 'classic') {
+      classicView.innerHTML = renderClassicPortfolio(telemetry, classicCategory)
+    }
   })
 }
 
@@ -905,6 +986,7 @@ drawerSheet.addEventListener('click', (e) => {
 })
 
 window.addEventListener('keydown', (e) => {
+  if (siteMode === 'classic') return
   sharedAudio.unlock()
   if (e.code === 'Escape') {
     if (ddCategory.classList.contains('is-open') || ddProject.classList.contains('is-open')) {
