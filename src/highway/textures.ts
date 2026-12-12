@@ -193,21 +193,21 @@ export function createHighwaySignTexture(
   ctx.textAlign = 'center'
   ctx.fillText(`EXIT ${index}`, 866, 94)
 
-  // Top kicker
+  // Top kicker (cleanly separated from top-right EXIT badge at x = 746)
   ctx.textAlign = 'left'
   ctx.fillStyle = '#fde68a'
-  ctx.font = '800 28px "JetBrains Mono", monospace'
-  ctx.fillText('EDMAROD CORRIDOR · STAY IN LANE 4 (EXIT LANE)', 44, 90)
+  ctx.font = '800 26px "JetBrains Mono", monospace'
+  ctx.fillText('EDMAROD FREIGHT CORRIDOR · LANE 4', 44, 90, 675)
 
   // Giant bold high-legibility white title
   ctx.fillStyle = '#ffffff'
-  ctx.font = '800 64px "Plus Jakarta Sans", system-ui, sans-serif'
-  ctx.fillText(title.toUpperCase(), 44, 182)
+  ctx.font = '800 62px "Plus Jakarta Sans", system-ui, sans-serif'
+  ctx.fillText(title.toUpperCase(), 44, 182, 936)
 
   // Crisp light mint subtitle
   ctx.fillStyle = '#e2f7f0'
   ctx.font = '700 30px "Plus Jakarta Sans", system-ui, sans-serif'
-  ctx.fillText(subtitle, 44, 240)
+  ctx.fillText(subtitle, 44, 240, 936)
 
   // Bright bottom CTA strip
   ctx.fillStyle = 'rgba(253, 224, 71, 0.2)'

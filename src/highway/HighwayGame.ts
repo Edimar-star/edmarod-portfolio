@@ -203,11 +203,22 @@ export class HighwayGame {
   private readonly camPos = new THREE.Vector3(0, 8.2, 2)
   private readonly camLook = new THREE.Vector3(0, 2.2, -32)
 
-  // Input state
+  // Input state (keyboard, touch buttons & unified mouse/touch canvas drag/hold)
   private readonly keys = new Set<string>()
   private touchSteer = 0
   private touchBoost = false
   private touchBrake = false
+  private pointerActive = false
+  private pointerId = -1
+  private pointerStartX = 0
+  private pointerStartY = 0
+  private pointerLastX = 0
+  private pointerTargetX = 0
+  private pointerDownTime = 0
+  private lastPointerTapTime = 0
+  private pointerDragged = false
+  private pointerDoubleBoost = false
+  private pointerBraking = false
 
   // Loop & housekeeping
   private rafId = 0
@@ -1033,6 +1044,9 @@ export class HighwayGame {
     if (this.shakeTime > 0) this.shakeTime = Math.max(0, this.shakeTime - dt)
 
     let boosting = false
+    if (this.mode !== 'driving' && this.pointerActive) {
+      this.resetPointerState()
+    }
     switch (this.mode) {
       case 'driving':
         boosting = this.updateDriving(dt)
@@ -1088,10 +1102,35 @@ export class HighwayGame {
     if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) manualSteer -= 1
     if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) manualSteer += 1
 
+    // Unified canvas Mouse + Touch pointer control:
+    // - Drag horizontally -> smooth 4-lane truck steering
+    // - Single press & hold (stationary or pull down) -> BRAKE
+    // - Double-tap / double-click & hold -> TURBO (while still able to steer!)
+    let pointerBrake = false
+    let pointerBoost = false
+    if (this.pointerActive) {
+      if (this.pointerDoubleBoost) {
+        pointerBoost = true
+      } else if (this.pointerBraking || (!this.pointerDragged && performance.now() - this.pointerDownTime > 150)) {
+        pointerBrake = true
+      }
+      if (this.pointerDragged) {
+        const diffX = this.pointerTargetX - this.truckX
+        if (Math.abs(diffX) > 0.08) {
+          manualSteer += THREE.MathUtils.clamp(diffX * 0.85, -1, 1)
+        }
+      }
+    }
+    manualSteer = THREE.MathUtils.clamp(manualSteer, -1, 1)
+
     const accelPressed = this.keys.has('KeyW') || this.keys.has('ArrowUp')
-    const brakePressed = this.keys.has('KeyS') || this.keys.has('ArrowDown') || this.touchBrake
+    const brakePressed = this.keys.has('KeyS') || this.keys.has('ArrowDown') || this.touchBrake || pointerBrake
     const wantsBoost =
-      this.keys.has('Space') || this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.touchBoost
+      this.keys.has('Space') ||
+      this.keys.has('ShiftLeft') ||
+      this.keys.has('ShiftRight') ||
+      this.touchBoost ||
+      pointerBoost
 
     if (Math.abs(manualSteer) > 0.1 && this.autopilot) {
       this.autopilot = false
@@ -1708,10 +1747,77 @@ export class HighwayGame {
     this.renderer.setSize(w, h)
   }
 
+  private readonly onPointerDown = (e: PointerEvent): void => {
+    if (this.paused || this.userPaused || this.mode !== 'driving') return
+    if (e.pointerType === 'mouse' && e.button !== 0) return
+    this.audio.unlock()
+    const now = performance.now()
+    const isDoublePress = now - this.lastPointerTapTime < 340
+    this.lastPointerTapTime = now
+
+    this.pointerActive = true
+    this.pointerId = e.pointerId
+    this.pointerStartX = e.clientX
+    this.pointerStartY = e.clientY
+    this.pointerLastX = e.clientX
+    this.pointerTargetX = this.truckX
+    this.pointerDownTime = now
+    this.pointerDragged = false
+    this.pointerDoubleBoost = isDoublePress
+    this.pointerBraking = false
+
+    try {
+      this.renderer.domElement.setPointerCapture(e.pointerId)
+    } catch {
+      // ignore if capture is unavailable
+    }
+  }
+
+  private readonly onPointerMove = (e: PointerEvent): void => {
+    if (!this.pointerActive || e.pointerId !== this.pointerId) return
+    if (this.mode !== 'driving') {
+      this.resetPointerState()
+      return
+    }
+    const dxTotal = e.clientX - this.pointerStartX
+    const dyTotal = e.clientY - this.pointerStartY
+    const dxStep = e.clientX - this.pointerLastX
+    this.pointerLastX = e.clientX
+
+    if (Math.abs(dxTotal) > 10) {
+      this.pointerDragged = true
+    }
+
+    const spanPx = Math.max(300, Math.min(window.innerWidth, 920))
+    const worldPerPx = 15.5 / spanPx
+    this.pointerTargetX = THREE.MathUtils.clamp(this.pointerTargetX + dxStep * worldPerPx, -5.0, DEPOT_BAY_X + 0.35)
+
+    // Pulling down while holding engages brake even during slight steering (unless in double-hold turbo)
+    this.pointerBraking = !this.pointerDoubleBoost && dyTotal > 32
+  }
+
+  private readonly onPointerUp = (e: PointerEvent): void => {
+    if (!this.pointerActive || e.pointerId !== this.pointerId) return
+    this.resetPointerState()
+  }
+
+  private resetPointerState(): void {
+    this.pointerActive = false
+    this.pointerId = -1
+    this.pointerDragged = false
+    this.pointerDoubleBoost = false
+    this.pointerBraking = false
+  }
+
   private bindEvents(): void {
     window.addEventListener('keydown', this.onKeyDown)
     window.addEventListener('keyup', this.onKeyUp)
     window.addEventListener('resize', this.onResize)
+    const dom = this.renderer.domElement
+    dom.addEventListener('pointerdown', this.onPointerDown)
+    dom.addEventListener('pointermove', this.onPointerMove)
+    dom.addEventListener('pointerup', this.onPointerUp)
+    dom.addEventListener('pointercancel', this.onPointerUp)
   }
 
   dispose(): void {
@@ -1720,7 +1826,12 @@ export class HighwayGame {
     window.removeEventListener('keydown', this.onKeyDown)
     window.removeEventListener('keyup', this.onKeyUp)
     window.removeEventListener('resize', this.onResize)
+    const dom = this.renderer.domElement
+    dom.removeEventListener('pointerdown', this.onPointerDown)
+    dom.removeEventListener('pointermove', this.onPointerMove)
+    dom.removeEventListener('pointerup', this.onPointerUp)
+    dom.removeEventListener('pointercancel', this.onPointerUp)
     this.renderer.dispose()
-    this.renderer.domElement.remove()
+    dom.remove()
   }
 }

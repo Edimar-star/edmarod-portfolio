@@ -194,12 +194,18 @@ export class CraneYardWorld {
   private currentTime: TimeOfDay = 'sunset'
   private birdTimer = 6.0
 
-  // Camera & input
+  // Camera & input (keyboard, touch buttons & unified mouse/touch canvas drag + tap)
   private readonly camPos = new THREE.Vector3(0, 22, 34)
   private readonly camLook = new THREE.Vector3(0, 2.5, 0)
   private readonly keys = new Set<string>()
   private touchX = 0
   private touchZ = 0
+  private pointerActive = false
+  private pointerId = -1
+  private pointerLastX = 0
+  private pointerLastY = 0
+  private pointerDownTime = 0
+  private pointerMovedDist = 0
 
   // Loop
   private rafId = 0
@@ -1383,10 +1389,61 @@ export class CraneYardWorld {
     this.renderer.setSize(w, h)
   }
 
+  private readonly onPointerDown = (e: PointerEvent): void => {
+    if (this.paused || this.drawerOpen || this.craneState !== 'manual') return
+    if (e.pointerType === 'mouse' && e.button !== 0) return
+    this.audio.unlock()
+    this.pointerActive = true
+    this.pointerId = e.pointerId
+    this.pointerLastX = e.clientX
+    this.pointerLastY = e.clientY
+    this.pointerDownTime = performance.now()
+    this.pointerMovedDist = 0
+    try {
+      this.renderer.domElement.setPointerCapture(e.pointerId)
+    } catch {
+      // ignore if capture is unavailable
+    }
+  }
+
+  private readonly onPointerMove = (e: PointerEvent): void => {
+    if (!this.pointerActive || e.pointerId !== this.pointerId) return
+    if (this.paused || this.drawerOpen || this.craneState !== 'manual') {
+      this.pointerActive = false
+      this.pointerId = -1
+      return
+    }
+    const dx = e.clientX - this.pointerLastX
+    const dy = e.clientY - this.pointerLastY
+    this.pointerLastX = e.clientX
+    this.pointerLastY = e.clientY
+    this.pointerMovedDist += Math.hypot(dx, dy)
+
+    const spanPx = Math.max(320, Math.min(window.innerWidth, 980))
+    const scale = 34 / spanPx
+    this.trolleyX = THREE.MathUtils.clamp(this.trolleyX + dx * scale, -14.5, 14.5)
+    this.bridgeZ = THREE.MathUtils.clamp(this.bridgeZ + dy * scale, this.minRailZ, this.maxRailZ)
+  }
+
+  private readonly onPointerUp = (e: PointerEvent): void => {
+    if (!this.pointerActive || e.pointerId !== this.pointerId) return
+    const wasTap = this.pointerMovedDist < 10 && performance.now() - this.pointerDownTime < 300
+    this.pointerActive = false
+    this.pointerId = -1
+    if (wasTap && !this.drawerOpen && this.craneState === 'manual') {
+      this.triggerGrabOrDrop()
+    }
+  }
+
   private bindEvents(): void {
     window.addEventListener('keydown', this.onKeyDown)
     window.addEventListener('keyup', this.onKeyUp)
     window.addEventListener('resize', this.onResize)
+    const dom = this.renderer.domElement
+    dom.addEventListener('pointerdown', this.onPointerDown)
+    dom.addEventListener('pointermove', this.onPointerMove)
+    dom.addEventListener('pointerup', this.onPointerUp)
+    dom.addEventListener('pointercancel', this.onPointerUp)
   }
 
   dispose(): void {
@@ -1395,7 +1452,12 @@ export class CraneYardWorld {
     window.removeEventListener('keydown', this.onKeyDown)
     window.removeEventListener('keyup', this.onKeyUp)
     window.removeEventListener('resize', this.onResize)
+    const dom = this.renderer.domElement
+    dom.removeEventListener('pointerdown', this.onPointerDown)
+    dom.removeEventListener('pointermove', this.onPointerMove)
+    dom.removeEventListener('pointerup', this.onPointerUp)
+    dom.removeEventListener('pointercancel', this.onPointerUp)
     this.renderer.dispose()
-    this.renderer.domElement.remove()
+    dom.remove()
   }
 }
