@@ -245,7 +245,9 @@ export class CraneYardWorld {
     this.bindEvents()
 
     this.lastTime = performance.now()
-    this.tick(this.lastTime)
+    if (!this.paused) {
+      this.rafId = requestAnimationFrame(this.tick)
+    }
   }
 
   private setupAtmosphere(): void {
@@ -1066,9 +1068,17 @@ export class CraneYardWorld {
 
   setPaused(paused: boolean): void {
     this.paused = paused
-    if (!paused) {
+    if (paused) {
+      if (this.rafId) {
+        cancelAnimationFrame(this.rafId)
+        this.rafId = 0
+      }
+    } else {
       this.lastTime = performance.now()
       this.onResize()
+      if (!this.rafId && !this.disposed) {
+        this.rafId = requestAnimationFrame(this.tick)
+      }
     }
   }
 
@@ -1217,9 +1227,11 @@ export class CraneYardWorld {
   }
 
   private tick = (now: number): void => {
-    if (this.disposed) return
+    if (this.disposed || this.paused) {
+      this.rafId = 0
+      return
+    }
     this.rafId = requestAnimationFrame(this.tick)
-    if (this.paused) return
 
     const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000))
     this.lastTime = now
